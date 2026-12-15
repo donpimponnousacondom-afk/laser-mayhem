@@ -9,33 +9,33 @@
 .map-pane{display:flex;flex-direction:column;justify-content:center;min-width:0}
 svg.map-plan{
   width:100%;height:auto;display:block;stroke:none;overflow:hidden;
-  border:solid 2px #071734;box-shadow:0 2px #2b5081,inset 0 2px 6px #051c37;
-  border-radius:.84em;background:linear-gradient(153deg,#195487,#083560);
+  border:solid 2px var(--ink);box-shadow:0 2px var(--ink),inset 0 2px 6px #321528;
+  border-radius:.84em;background:#279a95;
 }
 .map-region{cursor:pointer}
 .map-region text{font:800 21px var(--face);letter-spacing:.55px}
 .map-shade{fill-opacity:.07;stroke-opacity:.55;transition:fill-opacity .13s}
 .map-region.map-highlight .map-shade{fill-opacity:.32;stroke-opacity:1;stroke-width:4}
-.map-region.map-highlight text{fill:currentColor}
+.map-region.map-highlight text{fill:var(--gold)}
 @keyframes radar{from{transform:scale(.7);opacity:1}to{transform:scale(1.48);opacity:0}}
 @media(prefers-reduced-motion:no-preference){.map-pulse{animation:radar 1.65s ease-out infinite}}
 .map-key,.map-label{display:flex;align-items:center;justify-content:space-between;font:800 1em var(--face);text-transform:uppercase;letter-spacing:.04em}
-.map-key{margin:.8em .48em 0;gap:.45em;color:#d9ecff}
+.map-key{margin:.8em .48em 0;gap:.45em;color:var(--ink)}
 .map-key span{display:inline-flex;align-items:center;gap:.35em}
-.map-key svg{width:1em;height:1em;stroke:#d9ecff}
-.map-key i{display:inline-block;width:.74em;height:.74em;border-radius:.12em;background:var(--cyan)}
-.map-key i.map-cut{background:linear-gradient(135deg,var(--cyan) 41%,transparent 42% 58%,var(--cyan) 59%)}
+.map-key svg{width:1em;height:1em;stroke:var(--ink)}
+.map-key i{display:inline-block;width:.74em;height:.74em;border-radius:.12em;background:var(--jade)}
+.map-key i.map-cut{background:linear-gradient(135deg,var(--jade) 41%,transparent 42% 58%,var(--jade) 59%)}
 .map-travel{display:grid;grid-template-rows:auto repeat(6,1fr);gap:.68em;min-width:0}
-.map-label{padding:0 .2em .22em;align-items:baseline;color:#b5cbe8}
-.map-label strong{font-size:1.3em;color:white;letter-spacing:.06em}
+.map-label{padding:0 .2em .22em;align-items:baseline;color:#704253}
+.map-label strong{font-size:1.3em;color:var(--ink);letter-spacing:.06em}
 button.map-destination{
-  padding:.29em .73em .32em;justify-content:flex-start;gap:.7em;border-left:solid .3em var(--region);border-radius:.46em;
-  font-size:1.15em;box-shadow:inset 0 2px #ffffff28,0 .15em #04142f;
+  padding:.29em .73em .32em;justify-content:flex-start;gap:.7em;border-left:solid .42em var(--region);border-radius:.46em;
+  font-size:1.15em;box-shadow:inset 0 2px #ffffff28,0 .15em var(--ink);
 }
 button.map-destination svg:first-child{width:1.55em;height:1.55em;color:var(--region);stroke-width:1.9;stroke-linejoin:round}
 button.map-destination span{display:grid;justify-items:start;gap:.15em}
 button.map-destination b{font:800 1.14em/1 var(--face);letter-spacing:.015em}
-button.map-destination small{color:#bed3ec;font:600 .72em/1.1 Barlow,sans-serif;letter-spacing:0;text-transform:none}
+button.map-destination small{color:#704253;font:600 .72em/1.1 Barlow,sans-serif;letter-spacing:0;text-transform:none}
 .map-destination svg:last-child{margin-left:auto;color:var(--region)}
 button.map-destination.map-highlight{border-color:var(--region)}
 @media(max-aspect-ratio:1/1),(max-width:540px) and (min-height:500px){

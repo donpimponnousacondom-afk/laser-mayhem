@@ -34,15 +34,15 @@ function districtPlan(d,id,game){
   const width=right-left,height=bottom-top
   let down=0,all=0
   const cells=points.map(([x,z,i])=>{
-    if(i===undefined)return `<path d="M${x-4} ${z+4}l4 -8 4 8z" fill="#84c9a8" opacity=".52"/>`
+    if(i===undefined)return `<path d="M${x-4} ${z+4}l4 -8 4 8z" fill="#367047" opacity=".52"/>`
     const t=game.city.towers[i]
     all++
     if(t.down){
       down++
-      return `<path d="M${x-6} ${z-6}l12 12m0 -12l-12 12" stroke="#a0b0c6" stroke-width="4"/>`
+      return `<path d="M${x-6} ${z-6}l12 12m0 -12l-12 12" stroke="#392238" stroke-width="4"/>`
     }
     const integrity=t.cells.length/t.total
-    const damage=integrity<1?`<path d="M-9 9L9 -9" stroke="#0a2141" stroke-width="4"/>`:''
+    const damage=integrity<1?`<path d="M-9 9L9 -9" stroke="#ffead2" stroke-width="4"/>`:''
     return `<g transform="translate(${x} ${z})">
       <rect x="-10" y="-10" width="20" height="20" rx="3" fill="currentColor" opacity="${.28+.58*integrity}"/>${damage}</g>`
   }).join('')
@@ -54,7 +54,7 @@ function districtPlan(d,id,game){
   const plan=`<g class="map-region" style="color:${d.color}" data-zone="${id}">
     <rect class="map-shade" x="${left+1}" y="${top+1}" width="${width-2}" height="${height-2}" rx="7" stroke="currentColor" stroke-width="2.5" fill="currentColor"/>
     ${cells}
-    <rect x="${labelX-labelWidth/2}" y="${labelZ-17}" rx="6" width="${labelWidth}" height="34" fill="#05172f" stroke="currentColor" stroke-width="2"/>
+    <rect x="${labelX-labelWidth/2}" y="${labelZ-17}" rx="6" width="${labelWidth}" height="34" fill="#30182f" stroke="currentColor" stroke-width="2"/>
     <text x="${labelX}" y="${labelZ+7.5}" text-anchor="middle" fill="#fff">${d.name.toUpperCase()}</text>
   </g>`
   const current=districtAt(game.pos.x,game.pos.z)===id
@@ -75,16 +75,16 @@ export function showMap(el,game,travel) {
       <svg class="map-plan" viewBox="${-limit} ${-limit} ${2*limit} ${2*limit}" role="img" aria-label="You are in ${current.name}. ${down} of ${lots.length} buildings down.">
         <defs>
           <pattern id="map-street" patternUnits="userSpaceOnUse" width="36" height="36">
-            <rect x="4" y="4" width="28" height="28" rx="4" fill="#173457"/>
-            <path d="M0 0H36M0 0V36" stroke="#8ebae5" stroke-opacity=".27" stroke-width="2" stroke-dasharray="4 5"/>
+            <rect x="4" y="4" width="28" height="28" rx="4" fill="#fff2cf"/>
+            <path d="M0 0H36M0 0V36" stroke="#b77754" stroke-opacity=".27" stroke-width="2" stroke-dasharray="4 5"/>
           </pattern>
         </defs>
-        <rect x="-304" y="-304" width="608" height="608" rx="14" fill="#071f3c" stroke="#48aadb" stroke-opacity=".7" stroke-width="2"/>
+        <rect x="-304" y="-304" width="608" height="608" rx="14" fill="#f6d69d" stroke="#fff3c9" stroke-opacity=".7" stroke-width="2"/>
         <rect x="-288" y="-288" width="576" height="576" fill="url(#map-street)"/>
         ${regions.map(r=>r.plan).join('')}
         <g style="pointer-events:none" transform="translate(${game.pos.x} ${game.pos.z}) rotate(${-game.yaw*180/Math.PI})">
           <circle r="27" fill="#fff" fill-opacity=".32" class="map-pulse"/>
-          <path d="M0 -23L16 16L0 8L-16 16Z" fill="#fff" stroke="#061631" stroke-width="5"/>
+          <path d="M0 -23L16 16L0 8L-16 16Z" fill="#fff" stroke="#30182f" stroke-width="5"/>
         </g>
       </svg>
       <div class="map-key">

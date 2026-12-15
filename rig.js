@@ -5,14 +5,14 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 // The arcade tools live in their own camera. Each rigid part is a
 // single batch including the fasteners, panel edges and luminous sections.
 const PI = Math.PI, TAU = 2 * PI, { sin, cos } = Math;
-const black = 0x101324, rubber = 0x151d2b, casing = 0x2a364c, steel = 0x667790,
-  rim = 0xacbdd1, ceramic = 0xe9f3fa, gold = 0xff970f,
-  amber = 0xffbf22, red = 0xf0381b, grape = 0x6034a6;
-const colors = [0x00c5ff, 0xff5210, 0xa025ff, 0x95ff13, 0xff3a22, 0x00ffc1, 0x13ffbd];
-const bright = [0x74ffff, 0xffd340, 0xff79ff, 0xe7ff53, 0xffbd30, 0x82ffec, 0x61fcff];
+const black = 0x221626, rubber = 0x341e32, casing = 0x523044, steel = 0x8e6061,
+  rim = 0xefbd94, ceramic = 0xffe6ae, gold = 0xec7923, amber = 0xffbc22,
+  red = 0xe43922, grape = 0x824185, lacquer=0xff4121, lagoon=0x008c83;
+const colors = [0x00d7b5, 0xff660f, 0xde3c98, 0xc3eb38, 0xff4a20, 0x00f6b6, 0x13ffbd];
+const bright = [0x8bffea, 0xffdf6c, 0xff94d3, 0xfff980, 0xffb43d, 0x89ffe2, 0x88ffca];
 const iter = (n, fn) => { for (let i=0; i<n; i++) fn(TAU*i/n, i); };
 
-// Painted panels and blue-sky reflections, evaluated in camera space. The
+// Painted panels and sunset reflections, evaluated in camera space. The
 // lighting stays readable while the player whips the camera around.
 function enamel(i) {
   return new T.ShaderMaterial({
@@ -40,32 +40,43 @@ function enamel(i) {
       uniform float boost, hot, clock;
       uniform vec3 tint;
       void main() {
-        vec3 n = normalize(norm), v = normalize(eye), r = reflect(-v,n);
+        vec3 n = normalize(norm), v = normalize(eye);
+        if(paint.a< -39.)n=normalize(cross(dFdx(eye),dFdy(eye)));
+        vec3 r = reflect(-v,n);
         vec3 sun = normalize(vec3(-.32,.90,.30));
-        float up = n.y*.5+.5, sky = smoothstep(-.36,.68,r.y);
+        float sky = smoothstep(-.36,.68,r.y);
         float key = max(dot(sun,n),0.);
         float spec = max(dot(r,sun),0.);
         float edge = pow(1.-clamp(dot(n,v),.0,1.), 3.);
         vec3 albedo = paint.rgb;
         float metal = paint.a;
-        vec3 light = mix(vec3(.24,.23,.33),vec3(.63,.75,.99),up);
-        vec3 col = albedo*(light*.80 + vec3(.56,.46,.37)*key);
-        float horizon = 1.-smoothstep(.0,.13,abs(r.y-.15));
-        float strip = pow(max(0.,dot(r, normalize(vec3(.53,.73,-.42)))),18.);
-        col += metal * (vec3(.18,.24,.34)*(sky*.68+horizon*.74 + strip)
-              + vec3(.3,.52,.65)*edge
-              + vec3(.62,.67,.68)*(pow(spec,64.) + .3*pow(spec,9.)));
-        float radial = length(loc.xy);
-        float recess = 1.-smoothstep(.0,.11,abs(loc.z-3.49));
-        float collar = 1.-smoothstep(.0,.20,abs(loc.z-2.17));
-        col *= .69 + .31*smoothstep(.31,.77,radial);
-        col *= 1.-.24*(recess+collar);
-        col += vec3(.90,.74,.66)*max(r.y-.60,0.)*metal*.57;
-        // A faint rubbed lacquer and reflected streak along the upper edge.
-        float grain = fract(52.982*fract(dot(floor(loc*453.),vec3(.06711,.00584,.2727))));
-        col += (.028*grain-.014) * smoothstep(.2,1.,metal);
-        col += vec3(.04,.06,.12)*metal*smoothstep(.21,.41,abs(r.z))*(1.-abs(n.z));
-        col += (1.-smoothstep(.0,.36,abs(loc.z-hot))) * tint * (.10+.35*boost);
+        // Two painted shadow steps and a warm, narrow reflection like the
+        // inked specular shapes on a tin toy catalogue cover.
+        float lit=smoothstep(.15,.24,key);
+        float cap=smoothstep(.71,.81,key);
+        vec3 light=mix(vec3(.69,.50,.66),vec3(.99,.88,.79),lit);
+        light+=cap*vec3(.13,.14,.08);
+        vec3 col=albedo*light+vec3(.06,.018,.062)*(1.-lit);
+        float line=1.-smoothstep(.0,.13,abs(r.y-.15));
+        float strip=dot(r,normalize(vec3(.53,.73,-.42)));
+        col+=metal*(vec3(.29,.215,.176)*(sky*.71+line*.74+smoothstep(.84,.9,strip))
+          +vec3(.46,.22,.21)*edge
+          +vec3(.99,.89,.53)*(smoothstep(.93,.964,spec)+.4*pow(spec,12.)));
+        float radial=length(loc.xy);
+        float recess=1.-smoothstep(.0,.11,abs(loc.z-3.49));
+        float collar=1.-smoothstep(.0,.20,abs(loc.z-2.17));
+        col*=.76+.24*smoothstep(.31,.77,radial);
+        col*=1.-.24*(recess+collar);
+        col+=vec3(.68,.58,.47)*max(r.y-.67,0.)*metal*.5;
+        // Printed dots in the shadows, tiny worn flecks in the enamel.
+        vec2 screen=mat2(.866,.5,-.5,.866)*gl_FragCoord.xy*.222;
+        float dots=1.-smoothstep(.18,.36,length(fract(screen)-.5));
+        col*=1.-dots*.21*(1.-cap)*(.64+.36*(1.-lit));
+        vec3 cell=floor(vec3(loc.xy*104.,loc.z*41.));
+        float wear=fract(52.982*fract(dot(cell,vec3(.06711,.00584,.2727))));
+        col=mix(col,vec3(1.,.84,.62),.44*step(.986,wear)*smoothstep(.17,.61,edge+key*.28));
+        col=mix(col,vec3(.116,.055,.132),smoothstep(.69,.84,edge));
+        col+=(1.-smoothstep(.0,.36,abs(loc.z-hot)))*tint*(.08+.31*boost);
         if (metal < -39.) {
           float glint=pow(max(0.,dot(r,normalize(vec3(-.25,.84,-.38)))),5.);
           float flare=.5+.5*sin(clock*2.9+1.35*loc.x+loc.y*6.);
@@ -78,7 +89,7 @@ function enamel(i) {
           float spiral = 7.*atan(q.y,q.x)-clock*4.+q.z*30.;
           float haze = .46 + .48*sin(spiral+sin(3.*spiral+.7*clock));
           float dome = 1.-abs(dot(v,n));
-          col = mix(vec3(.22,.015,.54),vec3(.92,.10,1.),haze);
+          col = mix(vec3(.26,.021,.43),vec3(.96,.143,.61),haze);
           col += vec3(.58,.78,.70)*smoothstep(.11,.72,dome);
           col += vec3(.92,.68,.99)*(1.-smoothstep(.0,.095,length(q.xy)));
         } else if (metal < -9.) {
@@ -107,6 +118,25 @@ function bevelPanel(w,h,d,b) {
   }
   return panel;
 }
+
+// An inverted ink shell follows each animated section, including the three
+// independently closing fingers. It reuses that section's indexed geometry.
+const inkPass=new T.ShaderMaterial({
+  side:T.BackSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:2,
+  vertexShader:`
+    void main(){
+      vec4 mv=modelViewMatrix*vec4(position,1.);
+      vec3 n=normalMatrix*normal;
+      float w=clamp(-mv.z*.0036,.005,.024);
+      mv.xyz+=normalize(n)*w;
+      gl_Position=projectionMatrix*mv;
+    }`,
+  fragmentShader:`
+    void main(){
+      gl_FragColor=vec4(.018,.006,.020,1.);
+      #include <colorspace_fragment>
+    }`
+});
 
 class Parts {
   constructor(parent, material) {
@@ -168,6 +198,7 @@ class Parts {
   finish() {
     const mesh = new T.Mesh(mergeGeometries(this.geo),this.material);
     this.geo.length = 0;
+    mesh.add(new T.Mesh(mesh.geometry,inkPass));
     this.parent.add(mesh);
     return mesh;
   }
@@ -189,26 +220,84 @@ function label(parent, a, r, z, width, height, paint, slide=0) {
   parent.add(mark);
 }
 
-function serial(index) {
-  return ctx => {
-    ctx.fillStyle = index===1 ? '#19233a' : '#f5efef';
-    ctx.save();
-    ctx.transform(1,0,-.17,1,25,0);
-    ctx.font = '900 178px Arial, sans-serif';
-    ctx.fillText('0'+(index+1),22,162);
+// Printed badges on the enamel. Ink, cream and gold are shared between the
+// designs. These paths are rasterised once; the marks travel with their plates.
+const ink='#321c31', bone='#fff3c9', butter='#ffca44', cherry='#e63825';
+function emblem(ctx) {
+  function stroke(path,col,width){
+    ctx.strokeStyle=col; ctx.lineWidth=width; ctx.stroke(new Path2D(path));
+  }
+  function paint(path,col,width=0){
+    ctx.fillStyle=col; ctx.fill(new Path2D(path));
+    if(width)stroke(path,ink,width);
+  }
+  function dot(x,y,r,col){
+    ctx.fillStyle=col; ctx.beginPath(); ctx.arc(x,y,r,0,TAU); ctx.fill();
+  }
+  function star(x,y,r,col){
+    ctx.save();ctx.translate(x,y);ctx.scale(r,r);
+    paint('M0 -1 Q.1 -.1 1 0 Q.1 .1 0 1 Q-.1 .1 -1 0 Q-.1 -.1 0 -1',col);
     ctx.restore();
-    for(let i=0;i<3;i++) {
-      ctx.beginPath();
-      const x=251+62*i;
-      ctx.moveTo(x,127); ctx.lineTo(x+55,29); ctx.lineTo(x+101,29); ctx.lineTo(x+46,127); ctx.fill();
-    }
-    for(let i=0;i<32;i++) ctx.fillRect(251+7*i,142,1+((i*3)%6),24);
-  };
+  }
+  ctx.lineJoin='round';ctx.lineCap='round';
+  return {stroke,paint,dot,star};
+}
+function gull(ctx){
+  // Windswept gull with a crooked grin, flying in front of racing stripes.
+  const {paint,dot,star,stroke}=emblem(ctx);
+  ctx.scale(1.05,1);
+  paint('M26 51 H478 L420 80 H26Z M23 92 H410 L372 113 H23Z M37 124 H331 L292 141 H37Z',bone);
+  ctx.translate(27,0);
+  dot(189,95,92,ink);dot(189,95,84,'#008779');
+  const head='M118 103 C102 28 199 -3 258 39 Q275 43 304 23 Q301 46 281 55 Q316 56 332 45 Q324 73 288 76 Q301 83 318 81 Q306 99 266 99 Q266 131 282 145 Q261 139 241 127 Q223 154 204 162 Q183 183 135 164 Z';
+  paint(head,bone,9);
+  paint('M241 90 Q254 127 261 130 L239 117 Q224 150 194 155 Q222 136 216 110Z','#e7a060');
+  // Open bill, black mouth, pink tongue.
+  paint('M51 137 Q54 112 108 91 Q136 79 174 103 L205 102 Q189 119 177 145 Q173 185 128 177 Q127 159 149 142 Q90 137 51 149Z',butter,8);
+  paint('M120 133 Q164 133 203 103 Q172 138 170 150 Q141 169 135 163 L155 141Z',ink);
+  paint('M143 157 Q149 143 167 144 L158 154Z','#ff5360');
+  stroke('M69 126 Q87 112 107 109',bone,6);
+  dot(137,113,5,ink);
+  paint('M92 64 L165 53 L179 57 L284 39 L285 56 L262 62 Q248 103 220 107 Q188 111 174 77 L162 75 Q158 101 136 101 Q115 102 105 81 L93 81Z',ink);
+  paint('M114 72 L140 67 L122 85Z M192 70 L229 62 L204 90Z', '#79f6dc');
+  star(243,63,17,bone);star(72,73,25,butter);star(303,114,19,butter);
+}
+function eclipse(ctx){
+  const {paint,dot,star,stroke}=emblem(ctx);
+  ctx.scale(1,.97);
+  const orbit='M203 55 C-35 113 -46 223 280 146 C484 98 509 3 322 42';
+  dot(237,96,93,ink);dot(237,96,84,'#e47193');dot(256,77,63,ink);
+  star(258,65,41,butter);star(297,98,17,bone);
+  stroke(orbit,ink,39);stroke(orbit,butter,23);stroke(orbit,bone,8);
+  star(128,49,26,bone);star(388,149,36,butter);star(427,133,13,bone);
+}
+function shark(ctx){
+  const {paint,dot,stroke}=emblem(ctx);
+  paint('M22 64 Q170 89 461 16 Q418 139 327 165 Q210 199 22 64Z',cherry,12);
+  paint('M42 73 Q172 91 442 30 Q341 202 42 73Z',ink);
+  paint('M52 72 Q245 81 442 30 L394 80 L381 55 L329 102 L317 70 L271 110 L257 75 L220 109 L198 83 L174 101 L141 78 L121 94Z',bone);
+  paint('M115 113 L175 124 L189 111 L235 134 L254 115 L281 129 L311 107 L326 119 L358 88 L372 98 L410 67 Q333 208 115 113Z',bone);
+  paint('M71 13 Q97 53 198 30 Q153 82 96 53Z',bone,9);
+  dot(137,42,15,ink);
+  stroke('M245 28 L320 15 M272 42 L327 31',ink,8);
+}
+function rubberDuck(ctx){
+  const {paint,dot,star,stroke}=emblem(ctx);
+  paint('M27 81 H466 L443 102 H21Z M32 114 H410 L384 132 H41Z M49 142 H360 L326 154 H67Z','#ffd653');
+  ctx.translate(47,-1);
+  const shape='M94 111 C60 63 98 10 151 10 Q235 8 222 97 Q282 99 320 61 C335 99 312 170 261 180 L128 180 Q83 151 94 111Z';
+  stroke(shape,bone,20);
+  paint(shape,butter,9);
+  paint('M94 96 Q74 103 57 91 Q53 100 61 108 L51 110 Q60 134 107 123Z',cherry,8);
+  dot(133,76,15,ink); dot(137,71,5,bone);
+  stroke('M108 45 Q142 16 179 36',bone,9);
+  paint('M164 131 C188 114 242 120 265 108 Q257 163 178 154Z','#ed852d',7);
+  star(324,39,30,bone);star(357,92,19,bone);
 }
 function pop(ctx) {
   ctx.save();
   ctx.translate(256,96);
-  ctx.strokeStyle='#131b2b'; ctx.fillStyle='#ff471c'; ctx.lineWidth=8;
+  ctx.strokeStyle='#2d1b32'; ctx.fillStyle='#ff471c'; ctx.lineWidth=8;
   ctx.beginPath();
   iter(26,(a,i)=>ctx.lineTo(cos(a)*(i%2?174:238),sin(a)*(i%2?63:92)));
   ctx.closePath();ctx.fill();ctx.stroke();
@@ -218,17 +307,8 @@ function pop(ctx) {
   ctx.strokeText('BOOM!',0,37);ctx.fillText('BOOM!',0,37);
   ctx.restore();
 }
-function hazard(ctx) {
-  ctx.fillStyle = '#141a28';
-  for(let i=-1;i<6;i++) {
-    ctx.beginPath();
-    const y = i*43;
-    ctx.moveTo(0,y); ctx.lineTo(512,y+48);
-    ctx.lineTo(512,y+71); ctx.lineTo(0,y+23); ctx.fill();
-  }
-}
 function caution(ctx) {
-  ctx.fillStyle = '#171d2b';
+  ctx.fillStyle = '#361e32';
   for(let i=-1;i<5;i++) {
     ctx.beginPath(); ctx.moveTo(i*116,0); ctx.lineTo(i*116+61,0);
     ctx.lineTo(i*116+172,192); ctx.lineTo(i*116+111,192); ctx.fill();
@@ -252,8 +332,8 @@ function orbitalDisplay(uniforms) {
   const page=document.createElement('canvas');
   page.width=768; page.height=416;
   const c=page.getContext('2d');
-  c.fillStyle='#061d34'; c.fillRect(0,0,768,416);
-  c.fillStyle='#07394b'; c.fillRect(0,0,528,416);
+  c.fillStyle='#321a2e'; c.fillRect(0,0,768,416);
+  c.fillStyle='#083e39'; c.fillRect(0,0,528,416);
   c.save();
   c.beginPath(); c.rect(0,0,528,416); c.clip();
   c.translate(264,208); c.rotate(.37);
@@ -267,7 +347,7 @@ function orbitalDisplay(uniforms) {
     [3,1,2,2],[3,3,2,1],[4,-4,1,1]
   ];
   for(const [x,y,w,h] of lots){
-    c.fillStyle='#126479'; c.strokeStyle='#2395a3'; c.lineWidth=2;
+    c.fillStyle='#0d7969'; c.strokeStyle='#48ab78'; c.lineWidth=2;
     c.fillRect(x*59+4,y*59+4,w*59-8,h*59-8);
     c.strokeRect(x*59+4,y*59+4,w*59-8,h*59-8);
   }
@@ -294,22 +374,22 @@ function orbitalDisplay(uniforms) {
     c.fillRect(x,y,x>264?-5:5,y>208?-33:33);
   }
   c.fillStyle='#31dcd8'; c.fillRect(536,0,3,416);
-  c.fillStyle='#123e51'; c.fillRect(550,12,206,392);
-  c.textAlign='center'; c.fillStyle='#c8fffa';
+  c.fillStyle='#0a4d3e'; c.fillRect(550,12,206,392);
+  c.textAlign='center'; c.fillStyle='#fff5cd';
   c.font='900 45px Arial, sans-serif'; c.fillText('ORBIT',654,68);
   // Paired solar panels and transmitter.
   c.save(); c.translate(652,165); c.rotate(-.53);
   c.fillStyle='#9fffee'; c.fillRect(-24,-21,48,42); c.fillRect(-65,-5,130,10);
   for(const s of [-1,1]) {
-    c.fillStyle='#22edff'; c.fillRect(37*s,-31,47*s,62);
+    c.fillStyle='#b6faad'; c.fillRect(37*s,-31,47*s,62);
     c.fillStyle='#0a6179'; c.fillRect(57*s,-31,4*s,62); c.fillRect(37*s,-2,47*s,4);
   }
-  c.fillStyle='#ffbc3d';
+  c.fillStyle='#ff9156';
   c.beginPath(); c.arc(0,31,26,0,PI); c.fill();
   c.fillRect(-3,48,6,18); c.fillRect(-7,62,14,9);
   c.restore();
   c.fillStyle='#55ffe0'; c.font='900 36px Arial, sans-serif'; c.fillText('LINK',655,301);
-  c.fillStyle='#061c32'; c.fillRect(565,319,177,70);
+  c.fillStyle='#321a2e'; c.fillRect(565,319,177,70);
   const chart=new T.CanvasTexture(page);
   chart.anisotropy=4;
   const glass=new T.ShaderMaterial({
@@ -394,9 +474,9 @@ class Tool {
       b.panel(a,r+y*cos(phi)-f*sin(phi),z+y*sin(phi)+f*cos(phi),
         w,h,d,c,bevel,x,phi,gloss);
     face(0,0,.59,.312,.40,0,rubber,.055);
-    face(0,0,.54,.27,.25,.112,steel,.045);
+    face(0,0,.54,.27,.25,.112,amber,.045);
     face(0,0,.50,.236,.22,.141,black,.029);
-    face(0,0,.44,.187,.055,.228,0x0d1523,.018,.12);
+    face(0,0,.44,.187,.055,.228,0x27192a,.018,.12);
     for(let i=0;i<8;i++) {
       face((i-3.5)*.047,0,.034,.103,.015,.254,this.color,.004,-10-i);
       face((i-3.5)*.047,.008,.024,.075,.015,.256,this.hot,0,-10-i);
@@ -412,15 +492,11 @@ class Tool {
     b.panel(a,r-.063,z,.524,.195,1.08,rubber,.034);
     b.panel(a,r,z,.465,.143,1.028,paint,.037);
     if (a<0) return; // Far side only contributes its silhouette.
-    if (this.index===0) {
-      b.panel(a,r+.073,z+.245,.452,.008,.201,amber,.003);
-      label(this.group,a,r+.078,z+.245,.197,.449,hazard);
-    } else {
-      b.panel(a,r+.072,z+.34,.455,.004,.046,this.index===2?ceramic:rubber,0);
-      b.panel(a,r+.072,z+.254,.455,.004,.088,this.index===2?ceramic:rubber,0);
-    }
-    if (this.index===1) label(this.group,a,r+.074,z-.085,.65,.383,pop);
-    else label(this.group,a,r+.074,z-.145,.457,.191,serial(this.index));
+    const c=this.index===1?rubber:ceramic;
+    b.panel(a,r+.072,z+.335,.455,.004,.046,c,0);
+    b.panel(a,r+.072,z+.254,.455,.004,.067,this.index===0?amber:c,0);
+    const decal=[gull,pop,eclipse][this.index];
+    label(this.group,a,r+.074,z-.105,.657,.399,decal);
     for (const x of [-.159,.159]) for(const o of [-.431,.408]) b.lug(a,r+.072,z+o,.024,x);
     b.panel(a+.58,r-.065,z,.16,.13,.98,casing,.02);
     for(let k=0;k<8;k++) b.panel(a+.58,r,z-.36+k*.103,.111,.022,.061,black,.008);
@@ -431,11 +507,11 @@ class Tool {
     b.band(.025,.114,.407,casing,.018);
     b.band(.115,.173,.407,this.hot,.008,0,-1);
     b.band(.182,.54,.44,rubber,.033);
-    b.band(.498,.577,.447,steel,.013);
+    b.band(.498,.577,.447,ceramic,.013);
     b.band(.575,.635,.422,this.color,.009,0,-1.25);
     b.band(.637,.73,.407,casing,.017);
     iter(10,a=>{
-      b.panel(a,.435,.346,.215,.059,.30,casing,.025);
+      b.panel(a,.435,.346,.215,.059,.30,lacquer,.025);
       b.panel(a,.463,.328,.092,.008,.183,black,0);
       b.lug(a,.465,.437,.018);
     });
@@ -455,19 +531,19 @@ class Tool {
     iter(24,a=>b.panel(a,.47,1.758,.076,.027,.111,casing,.007));
     for(let i=0;i<3;i++) this.halo(.06+i*1.09,.429,1.13,1.04,.47);
     b.band(1.814,1.983,.513,steel,.048);
-    b.band(1.961,3.98,.543,casing,.063);
+    b.band(1.961,3.98,.543,red,.063);
     b.band(1.996,2.088,.553,black,.014);
     b.band(2.023,2.061,.554,this.hot,.006,0,-1.1);
     b.band(2.116,2.208,.563,black,.011);
     iter(8,a=>{
-      b.panel(a,.551,2.196,.294,.105,.156,gold,.021);
+      b.panel(a,.551,2.196,.294,.105,.156,amber,.021);
       b.panel(a,.548,2.672,.37,.09,.743,rubber,.018);
     });
-    this.jacket(1.27,2.827,.583,casing);
-    this.jacket(-1.27,2.827,.583,casing);
-    b.panel(.326,.531,2.87,.612,.282,1.165,casing,.045);
+    this.jacket(1.27,2.827,.583,lacquer);
+    this.jacket(-1.27,2.827,.583,lacquer);
+    b.panel(.326,.531,2.87,.612,.282,1.165,red,.045);
     b.panel(.326,.645,2.91,.558,.139,1.07,ceramic,.033);
-    b.panel(.326,.718,2.93,.435,.039,.873,rubber,.016);
+    b.panel(.326,.718,2.93,.435,.039,.873,red,.016);
     for(const x of [-.187,.187])
       b.panel(.326,.735,2.95,.026,.008,.69,this.color,0,x,0,-1);
     b.panel(.817,.563,2.819,.103,.081,.896,black,.017);
@@ -481,12 +557,14 @@ class Tool {
     this.meter(.326,2.684,.765);
     this.halo(.326,.943,2.97,.56,.27);
     this.halo(1.16,.592,2.043,.55,.31);
-    b.band(3.382,3.519,.586,steel,.022);
+    b.band(3.382,3.519,.586,ceramic,.022);
     b.band(3.511,3.635,.58,black,.017);
     b.band(3.543,3.589,.594,this.hot,.006,0,-1);
     b.band(3.637,4.27,.664,rubber,.074);
+    b.band(3.647,3.74,.671,red,.015);
+    b.band(3.738,3.784,.671,amber,.01);
     iter(12,a=>{
-      b.panel(a,.651,3.946,.308,.085,.434,casing,.023);
+      b.panel(a,.651,3.946,.308,.085,.434,red,.023);
       b.panel(a,.692,3.867,.213,.015,.033,this.color,.004,0,0,-.92);
     });
   }
@@ -530,7 +608,7 @@ class Tool {
     label(this.group,.379,.778,3.118,.391,.341,ctx=>{
       ctx.save(); ctx.translate(256,96); ctx.scale(2.66,1);
       ctx.beginPath(); ctx.arc(0,0,85,0,TAU); ctx.fillStyle='#ffcb10'; ctx.fill();
-      ctx.strokeStyle='#141b2c'; ctx.lineWidth=11; ctx.lineCap='round';
+      ctx.strokeStyle='#361e32'; ctx.lineWidth=11; ctx.lineCap='round';
       ctx.beginPath(); ctx.arc(0,-4,52,.24,PI-.24); ctx.stroke();
       for(const x of [-28,28]) {
         ctx.beginPath();ctx.moveTo(x-9,-34);ctx.lineTo(x+9,-14);
@@ -592,7 +670,7 @@ class Tool {
     b.panel(.306,.612,2.897,.64,.224,1.302,ceramic,.048);
     b.panel(.306,.723,2.862,.531,.036,1.176,casing,.017);
     for(const x of [-.193,0,.193]) b.panel(.306,.742,2.89,.062,.025,.995,this.color,.01,x,0,-1.06);
-    b.panel(.306,.776,2.971,.487,.117,.721,rubber,.038);
+    b.panel(.306,.776,2.971,.487,.117,.721,grape,.038);
     for(let k=0;k<6;k++) {
       const z=2.74+k*.091;
       b.panel(.306,.848,z,.378,.037,.052,grape,.014);
@@ -613,7 +691,7 @@ class Tool {
   }
   saw() {
     // Suspended lime rotor, with a different tooth colour on each face.
-    const b=this.body, s=this.rotor, lime=0x9fe800;
+    const b=this.body, s=this.rotor, lime=0xc3dc33;
     const disc=new T.Shape();
     const arc=(a,r)=>disc.lineTo(cos(a)*r,sin(a)*r);
     disc.moveTo(.684,0);
@@ -672,8 +750,8 @@ class Tool {
     }
     const a=PI/2;
     b.panel(a,.565,3.051,.586,.172,1.442,lime,.046);
-    b.panel(a,.646,2.931,.478,.09,.718,black,.026);
-    label(this.group,a,.695,2.931,.581,.279,serial(3));
+    b.panel(a,.646,2.931,.478,.09,.718,0xffd24a,.026);
+    label(this.group,a,.695,2.931,.672,.386,shark);
     for(let i=0;i<4;i++) b.panel(a,.655,3.344+.09*i,.381,.015,.041,rubber,.005);
     for(const z of [2.431,3.69]) for(const x of [-.207,.207]) b.lug(a,.652,z,.028,x);
     b.panel(0,0,3.994,1.305,1.084,.771,casing,.08);
@@ -683,9 +761,15 @@ class Tool {
     this.halo(0,.614,2.824,.649,.26);
   }
   meteor() {
-    const b=this.body, s=this.rotor, coral=0xff412e, lava=0x9b152b, bronze=0xffac45;
+    const b=this.body, s=this.rotor, coral=0xfe4c2b, lava=0x91213a, bronze=0xffb839;
     // A faceted sunstone with a hot interior and a cloud of drifting fragments.
-    const stone=(r,h)=>new T.OctahedronGeometry(r,0).scale(1,h,1);
+    const stone=(r,h)=>{
+      const g=new T.OctahedronGeometry(r,0);
+      // Corners share ink contours across all four adjoining facets.
+      g.attributes.normal.copy(g.attributes.position);
+      g.normalizeNormals();
+      return g.scale(1,h,1);
+    };
     s.put(stone(.493,1.78),coral,-40);
     iter(6,(a,i)=>{
       const x=.658*cos(a),z=.658*sin(a);
@@ -727,7 +811,7 @@ class Tool {
     dial.band(.074,.105,.339,lava,.01);
     dial.band(.087,.132,.208,rubber,.012);
     dial.band(.119,.143,.183,this.hot,.006,0,-1.11);
-    dial.put(new T.OctahedronGeometry(.163).scale(1,1,.793).translate(0,0,.15),coral,-40);
+    dial.put(stone(.163,1).scale(1,1,.793).translate(0,0,.15),coral,-40);
     iter(12,(a,i)=>{
       dial.panel(a,.272,.114,i%3 ? .037 : .088,.097,.027,i%3?bronze:this.hot,.009,0,0,i%3?.62:-1.07);
     });
@@ -746,7 +830,7 @@ class Tool {
     });
   }
   glove() {
-    const b=this.body, s=this.rotor, teal=0x00b699;
+    const b=this.body, s=this.rotor, teal=lagoon;
     this.claws=[];
     // Three fingers hinge inward independently around a floating field cage.
     iter(3,(a,i)=>{
@@ -754,7 +838,7 @@ class Tool {
       const f=new Parts(this.group,this.mat);
       f.panel(0,.15,-.345,.322,.259,.897,rubber,.049,0,.419);
       f.panel(0,.231,-.363,.352,.235,.651,i===0?teal:ceramic,.035,0,.419);
-      f.panel(0,.348,-.374,.199,.058,.489,casing,.016,0,.419);
+      f.panel(0,.348,-.374,.199,.058,.489,red,.016,0,.419);
       f.panel(0,.379,-.37,.072,.028,.362,this.hot,.008,0,.419,-1.06);
       // Circular knuckles with dark axles and paired mint lights.
       for(const [x,r,c] of [[.33,.193,black],[.376,.138,steel],[.402,.095,teal],[.41,.054,this.hot]]){
@@ -790,9 +874,10 @@ class Tool {
     iter(6,a=>{
       a+=.387;
       b.panel(a,.501,3.356,.519,.219,1.131,ceramic,.047);
-      b.panel(a,.611,3.629,.36,.025,.129,teal,.007);
-      b.lug(a,.613,2.961,.038,.151);
-      b.lug(a,.613,2.961,.038,-.151);
+      b.panel(a,.611,3.71,.499,.016,.063,red,.006);
+      b.panel(a,.611,3.795,.49,.016,.054,amber,.006);
+      const z=Math.abs(a-1.434)<.01 ? 3.586 : 2.961;
+      for(const x of [-.151,.151])b.lug(a,.613,z,.038,x);
     });
     for(const a of [.887,1.937]) {
       const pts=[];
@@ -803,17 +888,17 @@ class Tool {
       b.put(new T.TubeGeometry(new T.CatmullRomCurve3(pts),14,.057,8),teal,.61);
     }
     const a=.387;
-    b.panel(a,.608,3.285,.464,.133,.691,casing,.038);
+    b.panel(a,.608,3.285,.464,.133,.691,teal,.038);
     b.panel(a,.673,3.288,.376,.047,.571,black,.023);
     for(let i=0;i<5;i++) b.panel(a,.697,3.102+i*.093,.283,.029,.048,this.hot,.006,0,0,-10-i);
-    b.panel(1.434,.617,3.248,.313,.021,.492,black,.01);
-    label(this.group,1.434,.631,3.247,.418,.214,serial(5));
+    b.panel(1.434,.617,3.173,.448,.021,.649,teal,.01,.025);
+    label(this.group,1.434,.631,3.173,.614,.409,rubberDuck,.025);
     b.band(3.948,4.017,.647,teal,.011);
-    b.band(4.036,4.342,.671,casing,.034);
+    b.band(4.036,4.342,.671,teal,.034);
     this.halo(.95,.582,2.704,.566,.36);
   }
   wrist(){
-    const b=this.body, s=this.rotor, navy=0x172b46, enamel=0xff8514, flame=0xff5d0c, mint=0x49ffbf;
+    const b=this.body, s=this.rotor, navy=0x422535, enamel=0xeb4528, flame=0xa6202e, mint=0x72ffb9;
     // The local X axis follows the forearm. The glass sits at Z=0.
     const knuckles=new Parts(this.group,this.mat);
     const panel=(part,shift)=>(x,y,z,w,h,d,c,r=.021,shine,ry=0,rz=0)=>{

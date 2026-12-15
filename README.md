@@ -1,8 +1,14 @@
-# Laser Mayhem v2.1.1
+# Laser Mayhem v2.2.0
 
 [Play Laser Mayhem](https://laser-mayhem.vercel.app/)
 
 An original first-person destruction sandbox for WebGL 2 browsers. The original 598 × 598 Mayhem Island has 203 buildings, 562,555 structural blocks and six districts. There is no timer, health bar or ammo limit.
+
+## Wish You Were Here
+
+In v2.2.0 the city looks like a seaside postcard at sunset. Each district has a palette of its own. Cut through the Crown sign from the starting pad and watch the lettering break away with the wall. Existing worlds, purchases and controls carry over.
+
+For a lighter render, turn off **Comic ink** under Settings. Performance mode skips the ink pass automatically and remembers your preference when you switch back.
 
 ## First run
 
@@ -80,7 +86,8 @@ For the static production build, run `npm run build` and serve `dist/`. Use `npm
 - `seeds.js` and `islands.js` handle world addresses, island transitions and structural snapshots. `orbital.js` coordinates `invasion.js`, `storm.js` and `strike.js`.
 - `world.js` coordinates movement and tools. `rig.js`, `effects.js`, `ordnance.js`, `birds.js` and `duck.js` generate their visuals. `main.js`, `career.js` and `map.js` handle controls, progression and navigation.
 - `audio.js` plays three locally bundled banks of 85 cues with varied takes, distance filtering, stereo position, street reflections and compression. [Sound sources and credits](CREDITS.md).
-- The title art is a separate illustration. Gameplay uses real-time Three.js geometry. The fonts are Anton, Barlow and Barlow Condensed from Fontsource.
+- The wide and portrait covers have their own illustrations and share a custom SVG wordmark. Lilita One, Kalam, Barlow and Barlow Condensed are served locally from Fontsource.
+- The city renders in real time. `sky.js` draws the sky, `facade.js` paints windows and signs onto occupied voxel faces, and `ink.js` adds outlines at depth changes and a halftone pattern in shadows.
 
 ## Verification
 

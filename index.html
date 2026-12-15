@@ -3,23 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-  <meta name="theme-color" content="#061735">
-  <meta name="description" content="Tear down a voxel city, hunt UFOs through a thunderstorm and call a strike from orbit. Play free and share your world seed.">
+  <meta name="theme-color" content="#341a30">
+  <meta name="description" content="A seaside holiday with a whole city to demolish. Swing a skyscraper, chase UFOs and share your favorite island.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Laser Mayhem">
-  <meta property="og:title" content="Laser Mayhem v2.1.1 · Orbital Strike">
-  <meta property="og:description" content="Hunt UFOs, pull towers apart and drop a tungsten strike from orbit. Explore endless islands with shareable world seeds.">
+  <meta property="og:title" content="Laser Mayhem v2.2.0 · Wish You Were Here">
+  <meta property="og:description" content="Sun, sea and structural damage. Tear a hotel in half, swing it through the next one and share your island with friends.">
   <meta property="og:url" content="https://laser-mayhem.vercel.app/">
-  <meta property="og:image" content="https://laser-mayhem.vercel.app/share-2-1.jpg">
-  <meta property="og:image:secure_url" content="https://laser-mayhem.vercel.app/share-2-1.jpg">
+  <meta property="og:image" content="https://laser-mayhem.vercel.app/share-2-2.jpg">
+  <meta property="og:image:secure_url" content="https://laser-mayhem.vercel.app/share-2-2.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Laser Mayhem, Orbital Strike. A blue laser tears through a city skyline.">
+  <meta property="og:image:alt" content="A giant yellow duck in sunglasses and a panicking gull tower over the crumbling seafront.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Laser Mayhem v2.1.1 · Orbital Strike">
+  <meta name="twitter:title" content="Laser Mayhem v2.2.0 · Wish You Were Here">
   <meta name="twitter:description" content="Bring down a UFO fleet, drop an orbital strike and share a world seed.">
-  <meta name="twitter:image" content="https://laser-mayhem.vercel.app/share-2-1.jpg">
+  <meta name="twitter:image" content="https://laser-mayhem.vercel.app/share-2-2.jpg">
   <title>Laser Mayhem</title>
   <link rel="icon" href="/mark.svg">
   <link rel="stylesheet" href="./style.css">
@@ -59,19 +59,30 @@
 <symbol id="shuffle" viewBox="0 0 24 24"><path d="M3 6H6C10 6 13 18 17 18H22M3 18H6C10 18 13 6 17 6H22M19 3L22 6 19 9M19 15L22 18 19 21"/></symbol>
 <symbol id="saucer" viewBox="0 0 24 24"><path d="M5 11Q12 -4 19 11M2 12Q12 8 22 12Q12 21 2 12ZM8 19L6 22M16 19L18 22M12 19V23"/></symbol>
 <symbol id="orbitIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M4 20L20 4M10 9L17 2 22 7 15 14ZM3 3L6 6M18 18L21 21M3 14L10 21"/></symbol>
+<symbol id="souvenir" viewBox="0 0 32 32">
+ <path fill="#fcb42d" d="M12 12 7 4Q10 1 14 4L17 2 20 4 25 3 20 12C26 14 31 22 28 26Q25 30 16 30 3 30 3 24 3 18 12 12Z"/>
+ <path d="M11 11H21M19 16Q13 14 13 18C13 20 19 19 19 22Q19 25 13 24M16 14V26"/></symbol>
+<symbol id="gamepad" viewBox="0 0 32 32">
+ <path fill="#70d7bc" d="M5 10Q7 6 12 7C15 8 18 8 21 7 27 6 28 12 30 21 31 28 26 29 21 23L19 21H13L10 24C5 30 1 26 2 21Z"/>
+ <path d="M7 15H13M10 12V18"/><circle fill="#fb7048" cx="21" cy="16" r="1.25"/><circle fill="#ffb033" cx="25" cy="13" r="1.25"/></symbol>
+<symbol id="cog" viewBox="0 0 32 32">
+ <path fill="#ff8967" d="M13 2H19L20 6 22 7 26 5 30 11 26 14V18L30 21 26 27 22 25 20 26 19 30H13L12 26 9 25 6 27 2 21 6 18V14L2 11 6 5 10 7 12 6Z"/><circle cx="16" cy="16" r="4.8" fill="#fff1cd"/></symbol>
 </defs>
 </svg>
 <canvas id="world" tabindex="-1" aria-label="Laser Mayhem game"></canvas>
 <section id="home">
-  <div id="art"></div>
-  <button id="version"><svg><use href="#book"/></svg> Changelog <strong>v2.1.1</strong></button>
+  <picture id="art" aria-hidden="true">
+    <source media="(max-aspect-ratio:4/5)" srcset="/boardwalk-tall.webp">
+    <img src="/boardwalk.webp" fetchpriority="high" alt="">
+  </picture>
+  <button id="version"><svg><use href="#book"/></svg> Changelog <strong>v2.2.0</strong></button>
   <div class="menu">
     <h1><img src="/logo.svg" alt="Laser Mayhem" draggable="false"></h1>
     <div class="actions">
       <button class="primary" id="start"><span><svg><use href="#play"/></svg>Play</span></button>
-      <div class="row"><button id="homeShop"><span><svg><use href="#cash"/></svg>Shop</span></button>
-      <button id="controls"><span><svg><use href="#pad"/></svg>Controls</span></button>
-      <button id="settings"><span><svg><use href="#gear"/></svg>Settings</span></button></div>
+      <div class="row"><button id="homeShop"><span><svg><use href="#souvenir"/></svg>Shop</span></button>
+      <button id="controls"><span><svg><use href="#gamepad"/></svg>Controls</span></button>
+      <button id="settings"><span><svg><use href="#cog"/></svg>Settings</span></button></div>
       <button id="homeWorld"><span><svg><use href="#planet"/></svg>Worlds <b id="homeName"></b><i>›</i></span></button>
     </div>
     <p id="status" role="status"></p>
@@ -174,6 +185,7 @@
     <label>Volume <input type="range" min="0" max="100" step="1" id="level"><output></output></label>
     <label>Look sensitivity <input type="range" min="10" max="200" step="5" id="sensitivity"><output></output></label>
     <label>Graphics <select id="quality"><option value="auto">Auto</option><option value="high">High</option><option value="low">Performance</option></select></label>
+    <label><span>Comic ink<small>Draw outlines and print texture on the city.</small></span><input type="checkbox" id="ink"></label>
     <label>Camera shake <input type="checkbox" id="shake"></label>
     <label>Invert vertical look <input type="checkbox" id="invert"></label>
     <label><span>Angry gulls<small>Disturb a nest and the flock fights back.</small></span><input type="checkbox" id="birds"></label>

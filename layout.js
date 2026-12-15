@@ -1,12 +1,12 @@
 import {hash} from './seeds.js'
 export const HALF=299
 export const districts=[
-  {name:'Crown City',color:'#55dcff',x:8,z:69},
-  {name:'High Pines',color:'#92e361',x:-144,z:-144},
-  {name:'Ironworks',color:'#ff9754',x:216,z:36},
-  {name:'Sunset Beach',color:'#ffc74d',x:36,z:252},
-  {name:'Old Town',color:'#ff819d',x:-216,z:72},
-  {name:'Starport',color:'#c892ff',x:108,z:-216}
+  {name:'Crown City',color:'#198986',x:8,z:69},
+  {name:'High Pines',color:'#669543',x:-144,z:-144},
+  {name:'Ironworks',color:'#cb6742',x:216,z:36},
+  {name:'Sunset Beach',color:'#da8317',x:36,z:252},
+  {name:'Old Town',color:'#cc4c65',x:-216,z:72},
+  {name:'Starport',color:'#9053a0',x:108,z:-216}
 ]
 export function districtAt(x,z){
   if(z < -108) return x < 0 ? 1 : 5

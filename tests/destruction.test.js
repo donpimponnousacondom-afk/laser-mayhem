@@ -109,6 +109,23 @@ test('Unsupported storeys fall, rotate and fracture into massive sections on imp
   assert.equal(world.world.bodies.len(),0)
 })
 
+test('A grabbed section carries its own part of the Crown sign',()=>{
+  const tower=world.towers[0]
+  const origin=v(8,24.72,69),aim=v(18,26,26).sub(origin).normalize()
+  assert(world.grab(origin,aim))
+  step() // Rebuild the remaining wall after the pull.
+  const piece=world.held
+  const printed=[...tower.marks.keys()].filter(face=>piece.a[face>>3])
+  assert(printed.length>0 && printed.length<tower.marks.size)
+  assert(printed.every(face=>!tower.a[face>>3]))
+  // Each printed face has four vertices. The newly exposed sides stay plain.
+  const panel=piece.mesh.geometry.getAttribute('panel')
+  let vertices=0
+  for(let i=0;i<panel.count;i++)if(panel.getZ(i)===3)vertices++
+  assert.equal(vertices,4*printed.length)
+  conserved()
+})
+
 test('From the spawn pad the magnet pulls a wall clear and throws it into the tower',()=>{
   const origin=v(8,24.72,69)
   const direction=v(10,Math.hypot(10,51)*Math.tan(.083),-51).normalize()

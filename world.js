@@ -6,6 +6,7 @@ export {physicsReady} from './blocks.js'
 import {HALF,districts} from './layout.js'
 import {Ordnance} from './ordnance.js'
 import {Effects} from './effects.js'
+import {Ink} from './ink.js'
 import {Rig} from './rig.js'
 import {makeDuck} from './duck.js'
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
@@ -23,17 +24,17 @@ function skyDeck(scene) {
     mesh.setMatrixAt(j,m.makeScale(w,h,d).setPosition(pad.x+x,pad.y+y,pad.z+z))
     mesh.setColorAt(j++,color.setHex(c))
   }
-  part(0,-.55,0,10,1,8,0x29354a)
-  part(0,-.12,0,10.15,.12,8.15,0x38dcff)
-  part(0,-1.2,0,8,.35,6,0x122334)
-  for(let x=-4;x<=4;x++)for(let z=-3;z<=3;z++)part(x,-.06,z,.97,.12,.97,0x445470)
+  part(0,-.55,0,10,1,8,0x503643)
+  part(0,-.12,0,10.15,.12,8.15,0xe34a32)
+  part(0,-1.2,0,8,.35,6,0x352439)
+  for(let x=-4;x<=4;x++)for(let z=-3;z<=3;z++)part(x,-.06,z,.97,.12,.97,0x785562)
   for(let s of [-1,1]) {
-    for(let i=-9;i<=9;i++)part(i*.5,-.05,3.75*s,.48,.12,.5,(i%2)?0xffc839:0x151f2d)
-    for(let i=-6;i<=6;i++)part(4.75*s,-.05,i*.5,.48,.12,.5,(i%2)?0xffc839:0x151f2d)
+    for(let i=-9;i<=9;i++)part(i*.5,-.05,3.75*s,.48,.12,.5,(i%2)?0xffcf55:0x382639)
+    for(let i=-6;i<=6;i++)part(4.75*s,-.05,i*.5,.48,.12,.5,(i%2)?0xffcf55:0x382639)
     for(let z of [-3,3]){
-      part(4*s,-1.45,z,1.4,1.2,1.4,0x3f536d)
-      part(4*s,-2,z,1.22,.13,1.22,0x33e2ff)
-      part(4*s,-2.16,z,.84,.21,.84,0x1e2d4d)
+      part(4*s,-1.45,z,1.4,1.2,1.4,0x63384b)
+      part(4*s,-2,z,1.22,.13,1.22,0x75edca)
+      part(4*s,-2.16,z,.84,.21,.84,0x3e354e)
     }
   }
   mesh.count=j;mesh.receiveShadow=mesh.castShadow=true;scene.add(mesh)
@@ -45,17 +46,18 @@ export class Game {
     this.sound=sound;this.ui=ui;this.prefs=prefs
     this.renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
     this.renderer.autoClear=false
+    this.ink=new Ink()
     this.renderer.shadowMap.type=T.PCFShadowMap
     this.renderer.shadowMap.autoUpdate=false
     this.scene=new T.Scene()
     this.camera=new T.PerspectiveCamera(76,1,.07,1150)
     this.camera.rotation.order='YXZ'
-    this.scene.fog=new T.Fog(0xbfe9ff,105,325)
-    this.scene.background=new T.Color(0xbfe9ff)
-    this.hemi=new T.HemisphereLight(0xfffcfa,0xede0ec,1.77)
+    this.scene.fog=new T.Fog(0xffc4a0,105,325)
+    this.scene.background=new T.Color(0xffc4a0)
+    this.hemi=new T.HemisphereLight(0xffe2d4,0xb98dba,1.65)
     this.scene.add(this.hemi)
-    const sun=new T.DirectionalLight(0xfff1de,2.25)
-    sun.position.set(-70,105,55).multiplyScalar(1.7)
+    const sun=new T.DirectionalLight(0xffdeb0,2.45)
+    sun.position.set(-152,126,107)
     sun.castShadow=true
     Object.assign(sun.shadow.camera,{near:20,far:420,left:-108,right:108,top:111,bottom:-99})
     sun.shadow.mapSize.set(2048,2048)
@@ -164,6 +166,7 @@ export class Game {
       this.city.compact=compact
       this.city.focus.y=-1e4
     }
+    this.ink.resize(renderer,this.prefs.ink&&quality!=='low',!compact)
     renderer.shadowMap.enabled=!compact
     renderer.shadowMap.needsUpdate=true
   }
@@ -570,7 +573,7 @@ export class Game {
     const {sun,pos}=this
     if(Math.hypot(sun.target.position.x-pos.x,sun.target.position.z-pos.z)>20){
       sun.target.position.set(Math.round(pos.x/20)*20,0,Math.round(pos.z/20)*20)
-      sun.position.set(-119,178.5,93.5).add(sun.target.position)
+      sun.position.set(-152,126,107).add(sun.target.position)
       this.city.changed=true
     }
     const diff=this.city.broken-this.scored
@@ -595,8 +598,7 @@ export class Game {
       this.city.changed=false
     }
     const r=this.renderer
-    r.clear()
-    r.render(this.scene,this.camera)
+    this.ink.draw(r,this.scene,this.camera)
     if(!a.shot){r.clearDepth();r.render(this.rig.scene,this.rig.camera)}
   }
 }

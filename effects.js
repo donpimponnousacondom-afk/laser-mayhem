@@ -7,7 +7,7 @@ const rand = Math.random
 const range = (a,b) => a+(b-a)*rand()
 const clamp = x => Math.max(0, Math.min(1,x))
 const plane = new T.PlaneGeometry(2,2)
-const cube = new T.BoxGeometry(1,1,1)
+
 
 class Batch {
   constructor(scene, base, max, order, uniforms, vs, fs) {
@@ -53,21 +53,52 @@ class Batch {
   }
 }
 
+// Printed smoke. Four overlapping, slightly different scallops share one
+// silhouette. Depth testing keeps little curls tucked behind flying blocks.
+// i1 holds the roll, second lobe offset, squash, and a random tone offset.
 const pyroVs = /* glsl */`
-varying vec3 pigment;
-vec3 turn(vec3 p) {
-  return p + 2. * cross(i1.xyz, cross(i1.xyz,p) + i1.w*p);
-}
-void main() {
-  vec3 axis = turn(normal);
-  float shade = dot(axis,vec3(-.43,.78,.45));
-  pigment = i2.xyz * mix(.79+.23*shade, .96+.04*shade, i2.w);
-  pigment.b += .028*(1.-shade)*(1.-i2.w);
-  gl_Position = projectionMatrix*viewMatrix*vec4(i0.xyz+turn(position)*i0.w,1.);
+varying vec2 p;
+varying vec3 face, shade;
+varying float curl;
+void main(){
+  vec4 v=viewMatrix*vec4(i0.xyz,1.);
+  float c=cos(i1.x),s=sin(i1.x);
+  float r=min(i0.w*.87,.46*abs(v.z));
+  v.xy+=mat2(c,s,-s,c)*position.xy*r*vec2(1.,i1.z);
+  p=position.xy; curl=i1.y;
+  face=i2.xyz;
+  shade=mix(vec3(.21,.105,.23),vec3(.72,.20,.14),i2.w);
+  shade=mix(shade,face,.28+i1.w*.14);
+  gl_Position=projectionMatrix*v;
 }`
 const pyroFs = /* glsl */`
-varying vec3 pigment;
-void main(){ gl_FragColor=vec4(pigment,1.); }`
+varying vec2 p;
+varying vec3 face, shade;
+varying float curl;
+float puff(vec2 a){
+  float t=length(a-vec2(curl,.21))-.62;
+  t=min(t,length(a-vec2(-.43,-.14))-.46);
+  t=min(t,length(a-vec2(.42,.0))-.49);
+  return min(t,length(a-vec2(.12,-.33))-.47);
+}
+void main(){
+  float d=puff(p);
+  float aa=clamp(fwidth(p.x),.012,.21);
+  if(d>0.)discard;
+  float shadow=puff(p-vec2(.13,.25));
+  vec3 ink=vec3(.17,.085,.19);
+  vec3 c=mix(face,shade,smoothstep(-aa,aa,shadow));
+  // Offset circular ink dots remain anchored to the print screen.
+  vec2 grid=fract(vec2(gl_FragCoord.x+gl_FragCoord.y,gl_FragCoord.x-gl_FragCoord.y)*.17)-.5;
+  float dotInk=1.-smoothstep(.15,.32,length(grid));
+  c=mix(c,ink,.38*dotInk*smoothstep(-.19,.04,shadow)*(1.-smoothstep(.06,.16,aa)));
+  float glint=length(p-vec2(curl+.092,.092))-.666;
+  float rim=smoothstep(-aa,aa,glint)*smoothstep(.25,.68,p.y);
+  c=mix(c,vec3(1.,.945,.755),rim*.95);
+  float line=smoothstep(-.063-aa,-.053+aa,d);
+  float weight=1.-smoothstep(.055,.185,aa);
+  gl_FragColor=vec4(mix(c,ink,line*weight*.95),1.);
+}`
 
 // View-space billboards. i2 = stretch, rotation, bloom cross, depth bias.
 const haloVs = /* glsl */`
@@ -92,6 +123,14 @@ varying float star;
 void main() {
   float d=dot(p,p);
   float bloom=exp(-d*7.)*.6+exp(-d*23.)*.52+exp(-d*200.)*.9;
+  if(star<0.){
+    // The brightest flying embers catch the sun as a four-point glint.
+    vec2 l=abs(p);
+    float glint=max(l.x,l.y)+5.*min(l.x,l.y);
+    float edge=1.-smoothstep(.76,1.,glint);
+    gl_FragColor=vec4((col.rgb*.44+vec3(.64,.62,.48))*col.a*edge,.83*col.a*edge);
+    return;
+  }
   if (star>0.) {
     vec2 l=abs(p);
     bloom+=.55*star*exp(-min(l.x,l.y)*75.)*(1.-max(l.x,l.y));
@@ -133,10 +172,14 @@ void main(){
     float power=-color.w;
     float wave=sin(clock*36.-t*18.);
     float core=.212+.014*wave;
-    vec3 surface=mix(vec3(.015,.42,1.),vec3(.05,.98,1.),1.-smoothstep(.18,.48,d));
-    surface=mix(surface,vec3(.98,1.,1.),1.-smoothstep(core-.035,core+.012,d));
-    float a=1.-smoothstep(.32,.68,d);
-    vec3 glow=vec3(.0,.32,.88)*exp(-d*d*3.9);
+    vec3 surface=mix(vec3(.035,.49,.5),vec3(.06,1.,.79),1.-smoothstep(.18,.48,d));
+    surface=mix(surface,vec3(1.,1.,.91),1.-smoothstep(core-.035,core+.012,d));
+    float a=1.-smoothstep(.42,.57,d);
+    vec3 glow=vec3(.0,.48,.41)*exp(-d*d*3.9);
+    // An uneven dry-brush edge against the hot core.
+    float outline=1.-smoothstep(.014,.067,abs(d-.52-.016*wave));
+    surface=mix(surface,vec3(.075,.145,.22),outline);
+    a=max(a,outline*.91);
     float phase=floor(clock*18.)*.047;
     float bolt=.23+.17*arc(t*11.,phase)+.39*arc(t*25.,.53+phase);
     float live=(.3+.7*max(0.,wave))*smoothstep(0.,.1,t)*(1.-smoothstep(.85,1.,t));
@@ -146,8 +189,9 @@ void main(){
     glow+=.18*stripes*vec3(0.,1.,1.)*exp(-abs(d-.43)*16.);
     gl_FragColor=vec4((surface*a+glow*(1.-a))*(.8+.2*power),a);
   } else {
-    float f=(1.-d*d)*min(1.,t*4.)*color.w;
-    gl_FragColor=vec4((color.rgb+vec3(.32,.23,.17)*t)*f,.57*f);
+    float f=min(1.,t*4.)*color.w*(1.-smoothstep(.5,.99,d));
+    vec3 fill=mix(color.rgb,vec3(1.,.98,.75),smoothstep(.58,.85,t));
+    gl_FragColor=vec4(fill*f,.85*f);
   }
 }`
 const fieldVs = /* glsl */`
@@ -161,6 +205,7 @@ void main(){
   float radius=i0.w;
   if(f.y>.5) radius=min(radius,.92*length(v.xyz));
   v.xy+=mat2(c,s,-s,c)*p*vec2(1.,f.w)*radius;
+  if(f.y>1.5)v.xyz*=1.-clamp(radius*.44/max(.001,-v.z),0.,.32);
   gl_Position=projectionMatrix*v;
 }`
 const fieldFs = /* glsl */`
@@ -171,6 +216,30 @@ void main(){
   float d=length(p);
   float a=atan(p.y,p.x);
   float t=f.x;
+  if(f.y>1.5){
+    // A cut-paper star. Vary the length and lean of each point, keep a
+    // tiny warm outline, then break it into tapered speed marks.
+    float teeth=f.y<2.5?14.:9.;
+    float wedge=(a/6.2831853+.5)*teeth;
+    float n=floor(wedge);
+    float tip=.54+.42*fract(n*.618+f.z);
+    float x=fract(wedge);
+    float mid=.36+.23*fract(n*.39);
+    float peak=min(x/mid,(1.-x)/(1.-mid));
+    float inner=.32-.23*t;
+    float outer=mix(inner,tip,peak*peak);
+    float diff=d-outer;
+    float aa=clamp(fwidth(d),.004,.065);
+    float stroke=max(.018,aa);
+    float alpha=1.-smoothstep(-aa,aa,diff);
+    float iris=smoothstep(.01,.74,t)*.81;
+    alpha*=smoothstep(iris-aa-.12,iris+aa+.005,d);
+    vec3 pigment=mix(vec3(1.,1.,.83),col.rgb,smoothstep(-.16,-.065,diff));
+    pigment=mix(pigment,vec3(.205,.07,.18),smoothstep(-aa-stroke,-stroke+aa,diff)*.9);
+    alpha*=col.a*(1.-smoothstep(.57,1.,t));
+    gl_FragColor=vec4(pigment*alpha,alpha);
+    return;
+  }
   if (f.y<.5) {
     // Compressed-air front, with an uneven, broken secondary wave.
     float w=max(.008,1.3*fwidth(d));
@@ -186,8 +255,8 @@ void main(){
   // Orbital streaks pull inwards, collapse, and leave the silhouette of
   // a black core behind the approaching half of the luminous disk.
   float core=.253+.009*sin(clock*22.);
-  vec3 violet=vec3(.54,.10,1.);
-  vec3 hot=vec3(.98,.75,1.);
+  vec3 violet=vec3(.60,.16,.84);
+  vec3 hot=vec3(1.,.81,.77);
   float arc=0.;
   float phase=clock*8.;
   for(int i=1;i<=5;i++){
@@ -204,6 +273,9 @@ void main(){
   float opacity=1.-outside*.88;
   rgb+=mix(violet,hot,.6)*exp(-ring*62.);
   rgb+=hot*exp(-ring*180.);
+  rgb+=vec3(.075,.035,.15)*(1.-outside);
+  float ripple=abs(d-core-.084-.014*sin(3.*a+phase));
+  rgb+=vec3(.98,.43,.42)*(1.-smoothstep(.001,.008,ripple))*smoothstep(-.09,.6,sin(a*4.+phase));
   vec2 oval=vec2(p.x,p.y*5.7);
   float angle=atan(oval.y,oval.x);
   float disk=length(oval);
@@ -237,11 +309,11 @@ class Pool {
 export class Effects {
   constructor(scene) {
     const uniforms=this.uniforms={clock:{value:0}}
-    this.cubes=new Batch(scene,cube,720,0,uniforms,pyroVs,pyroFs)
+    this.clouds=new Batch(scene,plane,720,0,uniforms,pyroVs,pyroFs)
     this.halo=new Batch(scene,plane,320,61,uniforms,haloVs,haloFs)
     this.streaks=new Batch(scene,plane,1420,62,uniforms,lineVs,lineFs)
     this.beams=new Batch(scene,plane,8,63,uniforms,lineVs,lineFs)
-    this.fields=new Batch(scene,plane,40,64,uniforms,fieldVs,fieldFs)
+    this.fields=new Batch(scene,plane,96,64,uniforms,fieldVs,fieldFs)
     this.puff=new Pool(720)
     this.spark=new Pool(1400)
     this.burst=new Pool(32)
@@ -263,7 +335,7 @@ export class Effects {
     this.pending=0
     this.time=0
     this.lastCrash=-1
-    for(const b of [this.cubes,this.halo,this.streaks,this.beams,this.fields]){
+    for(const b of [this.clouds,this.halo,this.streaks,this.beams,this.fields]){
       b.n=0; b.end()
     }
   }
@@ -299,7 +371,7 @@ export class Effects {
     const r0=near*angle*(.164+.008*Math.cos(time*70))*k
     const r1=Math.min(1.35+far*angle*.031,far*angle*.079)*k
     this.beams.put(from.x,from.y,from.z,r0,to.x,to.y,to.z,r1,0,0,0,-this.power)
-    this._flare(from.x,from.y,from.z,r0*2.4,.02,.54,1,.85,0,1.7)
+    this._flare(from.x,from.y,from.z,r0*2.1,.02,.79,.64,.8,0,1.7)
     this._flare(from.x,from.y,from.z,r0*.88,.75,1,1,.88)
     // Moving knots are distributed uniformly along the screen projection.
     for(let i=0;i<21;i++){
@@ -315,10 +387,10 @@ export class Effects {
     }
     if (!this.hit) return
     const d=Math.min(3.1,far*.19,.97+far*.049)*k
-    this._flare(to.x,to.y,to.z,d*2.26,.03,.45,1,.95,d*.51)
+    this._flare(to.x,to.y,to.z,d*2.26,.07,.87,.57,.95,d*.51)
     this._flare(to.x,to.y,to.z,d,.72,.95,1,1,d*.91,1.5)
     this._flare(to.x,to.y,to.z,d*.12,.34,.8,1,.67,d*.93,.08,16)
-    this._illuminate(to,31*k,10,0x24dfff)
+    this._illuminate(to,31*k,10,0x28ffd6)
   }
 
   well(point,radius,age01){
@@ -342,10 +414,9 @@ export class Effects {
     const p=this.puff.get(x,y,z,life,r)
     p.vx=vx; p.vy=vy; p.vz=vz
     p.mode=mode; p.heat=heat
-    p.angle=range(-.55,.55); p.spin=range(-1.9,1.9)
+    p.angle=range(-.43,.43); p.spin=range(-.36,.36)
     p.drift=range(.65,1.2)
-    const a=range(0,TAU)
-    p.ax=.6*Math.cos(a); p.ay=.8; p.az=.6*Math.sin(a)
+    p.curl=range(-.24,.15);p.squash=range(.72,1.14)
   }
 
   trail(point,previous=null){
@@ -378,17 +449,18 @@ export class Effects {
       s.tail=range(.023,.077)
       s.tint=gravity?2:laser&&rand()<.48?1:0
       s.drag=range(1.05,3.8)
+      s.glint=(i%13===1)
     }
-    const lobes=gravity?9:laser?5:crash?13:18
+    const lobes=gravity?9:laser?5:crash?11:15
     for(let i=0;i<lobes;i++){
       const theta=i*2.39996, yy=range(crash?0:-.78,1)
       const k=Math.sqrt(1-yy*yy), xx=k*Math.cos(theta),zz=k*Math.sin(theta)
       const reach=r*range(.35,crash?1.12:.9)
-      const count=gravity?2:laser?2:crash?3:5
+      const count=gravity?2:laser?1:crash?2:4
       for(let j=0;j<count;j++){
         const gain=(j===0?.73:range(.64,1.35))*reach
         const scale=r*(j===0? .38:range(.12,.29))*(laser?.72:gravity?.5:1)
-        const life=range(.82,1.65)*(laser?.54:gravity?.64:1)
+        const life=range(.82,1.65)*(laser?.38:gravity?.64:crash?.74:1)
         const heat=crash?0:range(.17,.61)*(j===0?1.52:.85)
         const vx=(xx+range(-.17,.17))*gain
         const vy=(yy+range(-.17,.23))*gain*(crash?.52:1)
@@ -415,29 +487,30 @@ export class Effects {
       let length=p.r*(.28+Math.min(.8,t*6.9))*view*(1-Math.pow(u,2.1))
       let r,g,b,hot=0
       if (p.mode===1) {
-        const ash=.78+.12*u
-        r=ash; g=ash*.9; b=ash*.78
+        const dust=p.drift*.15
+        r=.80+dust; g=.60+dust+.11*u; b=.46+dust+.15*u
       } else if (p.mode===2) {
-        hot=1-u
-        r=.29+.55*hot; g=.06+.48*hot*hot; b=.4+.72*hot
+        const flare=1-u
+        r=.37+.47*flare; g=.14+.36*flare*flare; b=.48+.51*flare
       } else if(p.mode===3) {
-        hot=Math.pow(1-u,7)
-        r=.95; g=.89-.38*hot; b=.82-.77*hot
-        length=p.r*(.43+u*1.46)*(1-u**3)*view
+        hot=(1-u)**7
+        r=.99; g=.90-.32*hot; b=.78-.61*hot
+        length=p.r*(.43+u*1.35)*(1-u**3)*view
       } else {
         const pulse=clamp(1-u/p.heat)
         hot=clamp(3.35*pulse)
-        const soot=.17+.36*u
-        r=soot+(1-soot)*hot
-        g=(soot*.95)*(1-hot)+.063*hot+.86*pulse**1.68
-        b=soot*(1-hot)+.02*hot+.48*pulse**5
+        // Fire rolls from a cream centre through marigold and tomato to
+        // aubergine cinders. Vary cool-down time among neighboring lobes.
+        const soot=.22+.33*u
+        r=(soot+.11)*(1-hot)+hot
+        g=(soot-.04)*(1-hot)+.16*hot+.78*pulse**1.28
+        b=(soot+.075)*(1-hot)+.065*hot+.58*pulse**5
         length*=.89+.44*pulse
         if(pulse>.28 && dist2>length*length*11) {
-          this._flare(x,y,z,length*1.34,1,.17,.008,.32*pulse,length*.68)
+          this._flare(x,y,z,length*1.25,1,.26,.028,.25*pulse,length*.6)
         }
       }
-      const theta=.5*(p.angle+t*p.spin), sin=Math.sin(theta)
-      this.cubes.put(x,y,z,length,p.ax*sin,p.ay*sin,p.az*sin,Math.cos(theta),r*p.drift,g*p.drift,b*p.drift,hot)
+      this.clouds.put(x,y,z,length,p.angle+t*p.spin,p.curl,p.squash+.15*u,p.drift,r,g,b,hot)
     }
   }
 
@@ -455,16 +528,17 @@ export class Effects {
       if(y<-.22){ p.life=0; continue }
       const dist2=(eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2
       if(dist2<.15) continue
-      const width=(p.r+.0008*Math.sqrt(dist2))*(1-.59*u)
+      const width=(1.52*p.r+.00115*Math.sqrt(dist2))*(1-.59*u)
       const tail=Math.min(p.tail,t)*v
-      const r=p.tint===1?.06:p.tint===2?.69:1
+      const r=p.tint===1?.17:p.tint===2?.88:1
       const g=p.tint===1?.87:p.tint===2?.34:.27+.56*(1-u)**3
-      const b=p.tint===0?.025:1
+      const b=p.tint===0?.06:p.tint===1?.77:1
       const brightness=Math.min(1,(1-u)*2.1)
       this.streaks.put(x-p.vx*tail,y-(p.vy-2*gravity*t/v)*tail,z-p.vz*tail,width*.17,
         x,y,z,width,r,g,b,brightness)
       if (width>.019 && u<.61 && this.halo.n<210*12){
-        this._flare(x,y,z,width*6.7,r,g,b,.49*brightness)
+        if(p.glint)this._flare(x,y,z,width*7.2,r,g,b,.95*brightness,0,-1,.72,.24)
+        else this._flare(x,y,z,width*6.7,r,g,b,.46*brightness)
       }
     }
   }
@@ -479,6 +553,13 @@ export class Effects {
       const dist=Math.sqrt((eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2)
       const gain=Math.min(1,dist/(r*1.45))
       const pressure=(1-u)**3
+      const pen=kind==='laser',dust=kind==='crash',violet=kind==='gravity'
+      const age=u*(pen?1.38:dust?2.36:1.55)
+      if(age<1 && gain>.15){
+        const size=r*(pen?1.3:dust?1.2:violet?1.55:1.91)*(.46+.54*(1-(1-age)**4))
+        const R=pen?.19:violet?.93:1, G=pen?.99:violet?.47:dust?.77:.49, B=pen?.78:violet?1:dust?.32:.05
+        this.fields.put(x,y,z,size,R,G,B,gain*(dust?.69:.96),age,pen||dust?3:2,p.angle,.86)
+      }
       if(kind==='laser') {
         this._flare(x,y,z,r,1,.46,.02,.69*pressure*gain,.52*r)
       } else if (kind!=='crash') {
@@ -491,7 +572,7 @@ export class Effects {
         }
         if(pressure*gain>.017) {
           const glow=Math.min(r,dist*.65)
-          this._flare(x,y,z,glow*2.3,red,green,blue,1.25*pressure*gain,r*.5,.34)
+          this._flare(x,y,z,glow*2.3,red,green,blue,(purple?.76:1.04)*pressure*gain,r*.5,.34)
           this._flare(x,y,z,glow*1.18,1,purple?.68:.82,purple?1:.42,1.5*pressure*gain,.72*r,.69)
           this._flare(x,y,z,glow*.17,red,green,blue,.96*pressure*gain,.82*r,.06,14)
         }
@@ -517,7 +598,7 @@ export class Effects {
       this.light.position.copy(this.lightPoint).lerp(eye,Math.min(.046,1.6/Math.max(1,eye.distanceTo(this.lightPoint))))
       this.pending=0
     }
-    this.cubes.end()
+    this.clouds.end()
     this.halo.end()
     this.streaks.end()
     this.beams.end()

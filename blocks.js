@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {paintFacade,signage} from './facade.js'
 import {construct} from './architecture.js'
 
 import R from '@dimforge/rapier3d-compat'
@@ -32,24 +33,40 @@ const {position,normal,uv}=box.attributes
 // Only exposed faces go to the renderer. Glass is shaded in the same pass.
 const surface=new T.MeshLambertMaterial({vertexColors:true})
 surface.onBeforeCompile=s=>{
+  s.uniforms.signSheet={value:signage()}
   s.vertexShader='attribute vec3 panel; varying vec3 vPanel; varying vec3 vWorld;\n'+s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPanel=panel; vWorld=(modelMatrix*vec4(position,1.)).xyz;')
-  s.fragmentShader='varying vec3 vPanel; varying vec3 vWorld;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
+  s.fragmentShader='uniform sampler2D signSheet; varying vec3 vPanel; varying vec3 vWorld;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
     vec2 distEdge = min(vPanel.xy,1.-vPanel.xy);
     float edge=min(distEdge.x,distEdge.y);
     float af = max(.004,fwidth(edge));
-    if(vPanel.z>0.5){
-      vec3 dir=reflect(normalize(vWorld-cameraPosition),inverseTransformDirection(normal,viewMatrix));
-      float sheen=smoothstep(-.4,.8,dir.y);
-      float streak=0.5+0.5*sin(dot(dir,vec3(16.,28.,14.)));
-      outgoingLight = outgoingLight*(.72+.28*vPanel.y)+vec3(.02,.14,.23)*sheen+vec3(.1,.18,.22)*smoothstep(.72,1.,streak)*(.2+sheen);
-      outgoingLight+=.12*smoothstep(.95,.99,vPanel.y);
-      outgoingLight*=mix(.53,1.,smoothstep(.018-af,.018+af,edge));
+    if(vPanel.z>2.5){
+      vec3 enamel=texture2D(signSheet,vPanel.xy/256.).rgb;
+      float sun=clamp(dot(reflectedLight.indirectDiffuse+reflectedLight.directDiffuse,vec3(.85)),0.,1.);
+      outgoingLight=enamel*(.76+.33*sun);
+    }else if(vPanel.z>0.5){
+      // Warm storefronts and cooler, two-tone panes on the upper floors.
+      // Keep the glint broad enough to read as an illustrated reflection.
+      vec3 ray=reflect(normalize(vWorld-cameraPosition),inverseTransformDirection(normal,viewMatrix));
+      float sheen=smoothstep(-.21,.54,ray.y);
+      float streak=fract(dot(ray,vec3(3.2,1.9,3.8)));
+      float gleam=smoothstep(.78,.81,streak)*(1.-smoothstep(.97,.99,streak));
+      float fine=smoothstep(.66,.68,streak)*(1.-smoothstep(.70,.72,streak));
+      if(vPanel.z>1.5){
+        outgoingLight=mix(outgoingLight,diffuseColor.rgb,.71)*(.73+.38*vPanel.y);
+        outgoingLight+=vec3(.14,.041,.013)*step(.76,vPanel.y);
+      }else{
+        outgoingLight = mix(outgoingLight,diffuseColor.rgb,.32)*(.76+.31*vPanel.y);
+        outgoingLight += vec3(.014,.089,.092)*sheen;
+        outgoingLight += vec3(.044,.094,.084)*(gleam+.65*fine)*(.45+.55*sheen);
+      }
+      outgoingLight*=mix(.48,1.,smoothstep(.026-af,.026+af,edge));
+      outgoingLight+=vec3(.065,.052,.045)*smoothstep(.91,.97,vPanel.y);
     }else{
-      outgoingLight*=mix(.85,1.,smoothstep(.007-af,.007+af,edge));
+      outgoingLight*=mix(.84,1.,smoothstep(.008-af,.008+af,edge));
     }
     #include <opaque_fragment>`)
 }
-function bake(a,indices) {
+function bake(a,indices,marks) {
   let faces=0
   for(let i of indices)if(a[i])for(let s of steps)if(!a[i+s])faces++
   const pos=new Float32Array(faces*12),norm=new Int8Array(faces*12),color=new Uint8Array(faces*12),panel=new Uint8Array(faces*12)
@@ -62,6 +79,8 @@ function bake(a,indices) {
       const outside=i+steps[s]
       if(a[outside])continue
       const base=n/3
+      const sign=marks?.get(i*8+s)
+      const pane=c&glass?((c>>16&255)>200?2:1):0
       for(let k=s*4;k<s*4+4;k++){
         const dx=position.getX(k), dy=position.getY(k), dz=position.getZ(k)
         pos[n]=x+dx; pos[n+1]=y+dy;pos[n+2]=z+dz
@@ -72,7 +91,9 @@ function bake(a,indices) {
         if(a[outside+v])ao-=.2
         if(a[outside+u+v])ao-=.11
         color[n]=255*srgb[(c>>16)&255]*ao;color[n+1]=255*srgb[(c>>8)&255]*ao;color[n+2]=255*srgb[c&255]*ao
-        panel[n]=uv.getX(k);panel[n+1]=uv.getY(k);panel[n+2]=c&glass?1:0
+        panel[n]=sign?sign[uv.getX(k)]:uv.getX(k)
+        panel[n+1]=sign?sign[2+uv.getY(k)]:uv.getY(k)
+        panel[n+2]=sign?3:pane
         n+=3
       }
       idx[f++]=base;idx[f++]=base+2;idx[f++]=base+1;idx[f++]=base+2;idx[f++]=base+3;idx[f++]=base+1
@@ -100,7 +121,7 @@ function renderCells(b,full) {
   mesh.visible=!!b.cells.length
   b.full=full
   if(mesh.visible){
-    mesh.geometry=full?bake(b.a,b.cells):proxy(b.a,b.cells,b.id)
+    mesh.geometry=full?bake(b.a,b.cells,b.marks):proxy(b.a,b.cells,b.id,b.marks)
     mesh.material=full?surface:lodMaterial
   }else mesh.geometry=new T.BufferGeometry()
 }
@@ -108,10 +129,11 @@ function tower(id,scene,seed){
   let a=new Uint32Array(N),cells=[],rows=new Uint16Array(H)
   const name=construct(id,(x,y,z,c,g=false)=>{a[key(x,y,z)]=(c&0xffffff)|(g?glass:0)},seed)
   for(let i=0;i<N;i++)if(a[i]){cells.push(i);rows[Y(i)]++}
+  const marks=paintFacade(id,seed,name,a,cells)
   const lot=lots[id],mesh=new T.Mesh(new T.BufferGeometry(),surface)
   mesh.castShadow=mesh.receiveShadow=true
   mesh.position.set(lot[0],0,lot[1]);scene.add(mesh);mesh.updateMatrixWorld()
-  return {a,mesh,cells,lot,dirty:false,id,name,rows,total:cells.length,down:false,bounds:localBounds(cells),changed:false}
+  return {a,mesh,cells,marks,lot,dirty:false,id,name,rows,total:cells.length,down:false,bounds:localBounds(cells),changed:false}
 }
 const inv=new T.Matrix4(),localRay=new T.Ray(), hit=vec(),ep=vec()
 // Grid DDA. Transformed rays can tunnel through holes in a tumbling floor.
@@ -500,11 +522,11 @@ export class City {
     }
     const a=cells.length<380?Object.create(null):new Uint32Array(N)
     for(const i of cells){a[i]=source.a[i];source.a[i]=0}
-    const mesh=new T.Mesh(bake(a,cells),surface)
+    const mesh=new T.Mesh(bake(a,cells,source.marks),surface)
     mesh.position.copy(source.mesh.position);mesh.quaternion.copy(source.mesh.quaternion)
     mesh.castShadow=mesh.receiveShadow=true
     this.scene.add(mesh)
-    const b={mesh,a,cells,bounds:mesh.geometry.boundingBox.clone(),com:vec(),vel:vec(),box:new T.Box3(),
+    const b={mesh,a,cells,marks:source.marks,bounds:mesh.geometry.boundingBox.clone(),com:vec(),vel:vec(),box:new T.Box3(),
       owner:source.owner??source.id,age:0,fractures,inverse:new T.Matrix4(),full:true,lastImpact:-10}
     this.chunks.push(b)
     this.attach(b,true,velocity,angular)

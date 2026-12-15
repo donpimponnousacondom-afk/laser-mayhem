@@ -5,7 +5,9 @@ import {Storm} from './storm.js'
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const {min,max,sin,cos,random}=Math
 const smooth=(a,b,t)=>T.MathUtils.smoothstep(t,a,b)
-const clear=new T.Color(0xbfe9ff),cloud=new T.Color(0x66759c),cold=new T.Color(0x6a83af)
+const clear=new T.Color(0xffc4a0),cloud=new T.Color(0x795683),cold=new T.Color(0x6a83af)
+const skylight=new T.Color(0xffe2d4),bounce=new T.Color(0xb98dba),sunlight=new T.Color(0xffdeb0)
+const overcast=new T.Color(0xbfb5f5),stormBounce=new T.Color(0xb57aaa),stormSun=new T.Color(0xdbf8ff)
 export const SIGNAL=1200
 export class Orbital {
   constructor(game){
@@ -150,11 +152,14 @@ export class Orbital {
     this.storm.update(dt,g.time,camera,a,s)
     g.sound.storm(a)
     const flash=this.storm.flash
-    hemi.intensity=1.77-.52*a+flash*.72
-    sun.intensity=2.25-1.18*a+flash*1.98
+    hemi.color.copy(skylight).lerp(overcast,a)
+    hemi.groundColor.copy(bounce).lerp(stormBounce,a)
+    sun.color.copy(sunlight).lerp(stormSun,a)
+    hemi.intensity=1.65-.38*a+flash*.8
+    sun.intensity=2.45-1.42*a+flash*2.35
     scene.fog.color.copy(clear).lerp(cloud,a).lerp(cold,s)
-    scene.fog.near=105-a*35+s*545
-    scene.fog.far=325-a*90+s*1050
+    scene.fog.near=70-a*15+s*545
+    scene.fog.far=317-a*82+s*1050
     scene.background.copy(scene.fog.color)
     camera.far=1850;camera.near=.07+s*.45
     camera.updateProjectionMatrix()

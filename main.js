@@ -16,14 +16,14 @@ sound.pause(true)
 $('cityTotal').textContent='/ '+lots.length
 setInterval(()=>career.save(),950)
 window.addEventListener('pagehide',()=>career.save())
-const prefs={level:83,sensitivity:100,quality:'auto',shake:true,invert:false,birds:true,invasions:true}
+const prefs={level:83,sensitivity:100,quality:'auto',ink:true,shake:true,invert:false,birds:true,invasions:true}
 try{Object.assign(prefs,JSON.parse(localStorage.getItem('mayhem.settings')||'{}'))}catch{}
 const touch=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0&&innerWidth<1100
 document.body.classList.toggle('touch',touch)
 let game,playing=false,started=false,loading=false,panel='',lastVolume=83,prev=0,frames=0,frameTimer=0
 let tipTimer=0,toastTimer=0,pointerFallback=false,locked=false
 let mouseX=0,mouseY=0,lastCharge=0,newLock=true
-const icons=['#57eeff','#ffbf1d','#db9cff','#c2ff42','#ff895f','#63ffd6','#ffce46']
+const icons=['#80e7cf','#ffac54','#d4a3ed','#c1dc65','#ff8968','#66dbc9','#ffce46']
 const arsenal=[...document.querySelectorAll('[data-tool]')]
 const text=(el,str)=>{if(el.textContent!==String(str))el.textContent=str}
 const percent=n=>Math.floor(100*n)+'%'
@@ -41,6 +41,9 @@ function updatePrefs(){
     else el.value=prefs[name]
     if(el.type==='range')el.nextElementSibling.value=prefs[name]+'%'
   }
+  $('ink').disabled=prefs.quality==='low'
+  $('ink').checked=prefs.ink&&prefs.quality!=='low'
+  $('ink').previousElementSibling.querySelector('small').textContent=prefs.quality==='low'?'Off in Performance mode.':'Draw outlines and print texture on the city.'
   if(prefs.level>0)lastVolume=prefs.level
   sound.setVolume(prefs.level/100)
   icon('volume',prefs.level?'sound':'muted',prefs.level?'Mute':'Unmute')
@@ -51,7 +54,7 @@ for(const name of Object.keys(prefs)){
   el.oninput=()=>{
     prefs[name]=el.type==='checkbox'?el.checked:el.type==='range'?Number(el.value):el.value
     if(name==='birds'&&game)game.birds.enable(prefs.birds)
-    if(name==='quality'&&game){game.pixelScale=1;game.resize()}
+    if((name==='quality'||name==='ink')&&game){game.pixelScale=1;game.resize()}
     updatePrefs()
   }
 }

@@ -63,7 +63,7 @@ function paint(x0,y0,rx,ry,top){
   if(changed)atlas.needsUpdate=true
 }
 
-export function proxy(a,indices,id){
+export function proxy(a,indices,id,marks){
   const x0=id%24*SIDE,y0=floor(id/24)*H
   const rx=id%97*S,ry=roofY+floor(id/97)*S
   depth.fill(0);hull.fill(-100)
@@ -84,6 +84,17 @@ export function proxy(a,indices,id){
     hull[r+2]=max(hull[r+2],-z);hull[r+3]=max(hull[r+3],z)
     hull[r+4]=max(hull[r+4],-x-z);hull[r+5]=max(hull[r+5],x-z)
     hull[r+6]=max(hull[r+6],x+z);hull[r+7]=max(hull[r+7],z-x)
+  }
+  // The atlas has just one pixel per metre. Retain the enamel silhouette
+  // of each sign on its own wall, only where the painted face survives.
+  if(marks)for(const [face,mark] of marks){
+    const i=face>>3,s=face&7
+    if(!a[i])continue
+    const x=i%W-1,z=floor(i/W)%W-1
+    const f=s<2?s:s-2
+    const pixel=f*F+floor(i/P)*S+(s<2?z:x)
+    const d=s<2?x:z
+    if(depth[pixel]===(s&1?S-d:d+1))colors[pixel]=mark[4]
   }
   paint(x0,y0,rx,ry,maxY+1)
   const pos=[],norm=[],uv=[],idx=[]

@@ -1,6 +1,6 @@
 {
   "name": "laser-mayhem",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "private": true,
   "description": "A free-roaming voxel destruction sandbox across six districts with persistent structural debris.",
   "type": "module",
@@ -12,9 +12,10 @@
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.18.0",
-    "@fontsource/anton": "5.3.1",
     "@fontsource/barlow": "5.3.1",
     "@fontsource/barlow-condensed": "5.3.1",
+    "@fontsource/kalam": "5.3.1",
+    "@fontsource/lilita-one": "5.3.1",
     "three": "0.180.0"
   },
   "devDependencies": {

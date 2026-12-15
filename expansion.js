@@ -3,6 +3,11 @@ import './expansion.css'
 const $=id=>document.getElementById(id)
 const text=(el,v)=>{if(el.textContent!==v)el.textContent=v}
 const notes=[
+  ['2.2.0','Wish You Were Here',[
+    'The island got a sunset, the hotels got new signs and a gull got the worst seat in town.',
+    'Each district has its own colors. Look for hand-painted details on your gear and try taking a souvenir off a building with the grav glove.',
+    'Comic ink adds outlines and print texture. Switch it off in Settings for a cleaner view.'
+  ]],
   ['2.1.1','Wrecking ball',[
     'The grav glove keeps chunks solid while you hold them. Swing one into a building, drag it through street furniture or use it to crush another chunk.',
     'Bigger pieces and faster swings hit harder. Keep holding to take another swing, then release to throw.'
