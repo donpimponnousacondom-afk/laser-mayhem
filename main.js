@@ -1,0 +1,297 @@
+import {Sound} from './audio.js'
+import credits from './CREDITS.md?raw'
+const $=id=>document.getElementById(id)
+const world=$('world'),hud=$('hud'),dlg=$('dialog')
+const sound=new Sound()
+const prefs={level:83,sensitivity:100,quality:'auto',shake:true,invert:false}
+try{Object.assign(prefs,JSON.parse(localStorage.getItem('mayhem.settings')||'{}'))}catch{}
+const touch=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0&&innerWidth<1100
+document.body.classList.toggle('touch',touch)
+let game,playing=false,started=false,loading=false,panel='',lastVolume=83,prev=0,frames=0,frameTimer=0
+let tipTimer=0,toastTimer=0,pointerFallback=false,locked=false
+let mouseX=0,mouseY=0,lastCharge=0
+const icons=['#57eeff','#ffbf1d','#db9cff']
+const arsenal=[...document.querySelectorAll('[data-tool]')]
+const text=(el,str)=>{if(el.textContent!==String(str))el.textContent=str}
+const percent=n=>Math.floor(100*n)+'%'
+function icon(id,target,title){
+  const button=$(id)
+  button.setAttribute('aria-label',title);button.title=title
+  button.querySelector('use').setAttribute('href','#'+target)
+}
+function updatePrefs(){
+  try{localStorage.setItem('mayhem.settings',JSON.stringify(prefs))}catch{}
+  for(const name of Object.keys(prefs)){
+    const el=$(name)
+    if(!el)continue
+    if(el.type==='checkbox')el.checked=prefs[name]
+    else el.value=prefs[name]
+    if(el.type==='range')el.nextElementSibling.value=prefs[name]+'%'
+  }
+  if(prefs.level>0)lastVolume=prefs.level
+  sound.setVolume(prefs.level/100)
+  icon('volume',prefs.level?'sound':'muted',prefs.level?'Mute':'Unmute')
+}
+for(const name of Object.keys(prefs)){
+  const el=$(name)
+  if(!el)continue
+  el.oninput=()=>{
+    prefs[name]=el.type==='checkbox'?el.checked:el.type==='range'?Number(el.value):el.value
+    if(name==='quality'&&game){game.pixelScale=1;game.resize()}
+    updatePrefs()
+  }
+}
+updatePrefs()
+$('volume').onclick=()=>{prefs.level=prefs.level?0:lastVolume;updatePrefs()}
+if(!document.fullscreenEnabled)$('fullscreen').hidden=true
+$('fullscreen').onclick=async()=>{
+  try{
+    if(document.fullscreenElement)await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()
+  }catch{$('fullscreen').hidden=true}
+}
+document.onfullscreenchange=()=>icon('fullscreen',document.fullscreenElement?'shrink':'full',document.fullscreenElement?'Exit fullscreen':'Fullscreen')
+$('creditsMenu').textContent=credits.replace(/^# .*\n+/,'').replace(/\*\*|`/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/^## (.+)$/gm,(_,s)=>s.toUpperCase())
+const menus={pause:'Paused',controls:'Controls',settings:'Settings',credits:'Sound credits'}
+function show(next){
+  for(const name in menus)$(name+'Menu').hidden=next!==name
+  panel=next
+  text($('heading'),menus[next])
+  text($('slowState'),game?.slow?'On':'Off')
+  if(!dlg.open)dlg.showModal()
+  dlg.scrollTop=0
+  if(next==='pause')$('resume').focus()
+  else $('close').focus()
+}
+function close(){
+  if(panel==='credits')show('settings')
+  else if(panel==='pause')resume()
+  else if(started)show('pause')
+  else dlg.close()
+}
+$('controls').onclick=$('openControls').onclick=()=>show('controls')
+$('settings').onclick=$('openSettings').onclick=()=>show('settings')
+$('credits').onclick=()=>show('credits')
+$('close').onclick=close
+dlg.addEventListener('cancel',e=>{e.preventDefault();close()})
+dlg.addEventListener('click',e=>{
+  if(e.target!==dlg)return
+  const r=dlg.getBoundingClientRect()
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()
+})
+const ui={
+  touch,
+  select(i){
+    hud.style.setProperty('--tint',icons[i])
+    arsenal.forEach((b,j)=>b.classList.toggle('active',i===j))
+  },
+  tip(msg,seconds=3){text($('tips'),msg);tipTimer=seconds},
+  toast(msg,seconds=1.8){
+    text($('toast'),msg);toastTimer=seconds
+    if(msg)$('toast').animate([{scale:1.28,opacity:.2},{scale:1,opacity:1}],{duration:195})
+  },
+  tick(g,dt,cool){
+    if((tipTimer-=dt)<=0||g.input.fire)text($('tips'),'')
+    if((toastTimer-=dt)<=0)text($('toast'),'')
+    text($('state'),[g.flying?'Flight':'',g.slow?'Slow-mo':''].filter(Boolean).join('  /  '))
+    text($('count'),g.city.down)
+    text($('score'),g.scored.toLocaleString('en-US'))
+    text($('mult').firstElementChild,g.combo>=100?'+'+g.combo.toLocaleString('en-US'):'')
+    const ability=$('special')
+    ability.disabled=g.charge<2500
+    if(g.charge>=2500&&lastCharge<2500)this.tip(touch?'Tap Mayhem to unleash it':'Mayhem ready    •    Press X',3.3)
+    lastCharge=g.charge
+    const width=percent(g.charge/2500)
+    ability.firstElementChild.style.width=width
+    text(ability.lastElementChild,ability.disabled?width:'Ready')
+    $('arsenal').style.setProperty('--cool',percent(cool))
+    $('impact').style.opacity=g.prefs.shake?Math.min(.33,g.shake*.37):0
+    $('reticle').style.scale=1+g.kick*.49+g.hit
+    $('reticle').style.color=g.hit>0?'#ffdc23':'#fff'
+    text($('fly'),g.flying?'Land':'Fly')
+  }
+}
+function fallback(){
+  if(!playing||touch||document.pointerLockElement===world)return
+  pointerFallback=true
+  ui.tip('Drag to look   •   Hold to fire',4)
+}
+function lock(){
+  if(touch||document.pointerLockElement===world)return
+  try{
+    if(!world.requestPointerLock)return fallback()
+    world.requestPointerLock()?.catch(fallback)
+  }catch{fallback()}
+}
+document.addEventListener('pointerlockerror',fallback)
+document.addEventListener('pointerlockchange',()=>{
+  const wasLocked=locked
+  locked=document.pointerLockElement===world
+  if(locked)pointerFallback=false
+  else if(wasLocked&&playing)pause()
+})
+function pause(){
+  if(!playing)return
+  playing=false
+  game.clearInputs();sound.pause(true)
+  fingers.clear();$('stick').firstElementChild.style.transform=''
+  if(document.pointerLockElement)document.exitPointerLock()
+  show('pause')
+}
+function resume(){
+  dlg.close()
+  started=playing=true
+  game.clearInputs();sound.unlock();sound.pause(false)
+  world.focus();lock();prev=performance.now()
+  frames=frameTimer=0
+}
+function start(){
+  if(loading||playing)return
+  sound.unlock()
+  pointerFallback=false
+  if(game){game.reset(true);launch();return}
+  loading=true
+  $('status').textContent='Building the city…'
+  $('start').disabled=true
+  if(!touch)lock()
+  import('./world.js').then(({Game})=>{
+    game=new Game(world,sound,prefs,ui)
+    loading=false
+    launch()
+    requestAnimationFrame(loop)
+  }).catch(e=>{
+    loading=false;playing=false;started=false
+    $('status').textContent='Couldn’t load the city. Try again with WebGL 2 enabled.'
+    $('start').disabled=false
+    if(document.pointerLockElement)document.exitPointerLock()
+    console.error(e)
+  })
+}
+function launch(){
+  $('home').hidden=$('corner').hidden=true
+  hud.hidden=false
+  $('start').disabled=false;$('status').textContent=''
+  dlg.close();playing=started=true
+  world.focus();sound.pause(false)
+  if(!touch&&!document.pointerLockElement)lock()
+  prev=performance.now()
+  frames=frameTimer=0
+}
+function loop(t){
+  if(playing){
+    const dt=Math.max(.001,(t-prev)/1000);prev=t
+    game.frame(dt)
+    if(prefs.quality==='auto'){
+      frameTimer+=Math.min(.15,dt);frames++
+      if(frameTimer>=2.6){
+        const fps=frames/frameTimer
+        let ratio=game.pixelScale
+        if(fps<38)ratio=Math.max(.60,ratio-.12)
+        else if(fps>58)ratio=Math.min(1,ratio+.04)
+        if(ratio!==game.pixelScale){game.pixelScale=ratio;game.resize()}
+        frameTimer=frames=0
+      }
+    }
+  }
+  requestAnimationFrame(loop)
+}
+$('start').onclick=start
+$('pauseGame').onclick=pause
+$('resume').onclick=resume
+$('quit').onclick=()=>{
+  started=false;dlg.close()
+  $('home').hidden=$('corner').hidden=false;hud.hidden=true
+  $('start').focus()
+}
+$('rebuild').onclick=()=>{game.reset();resume()}
+$('time').onclick=()=>{game.slow=!game.slow;text($('slowState'),game.slow?'On':'Off')}
+$('fly').onclick=()=>game.toggleFly()
+$('special').onclick=()=>game.mayhem()
+arsenal.forEach((b,i)=>b.onclick=()=>game.select(i))
+window.addEventListener('blur',pause)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
+window.addEventListener('resize',()=>{if(game)game.resize()})
+window.addEventListener('contextmenu',e=>{if(playing)e.preventDefault()})
+window.addEventListener('keydown',e=>{
+  if(!playing){
+    if(e.code==='Enter'&&!started&&!dlg.open&&e.target===document.body)start()
+    return
+  }
+  if(e.metaKey||e.altKey||e.ctrlKey&&e.code!=='ControlLeft')return
+  const code=e.code
+  if(code==='Escape'||code==='KeyP'){e.preventDefault();pause();return}
+  if(['Space','ArrowLeft','ArrowUp','ArrowDown','ArrowRight','Tab'].includes(code))e.preventDefault()
+  if(e.repeat)return
+  game.input.keys.add(code)
+  if(/^Digit[123]$/.test(code))game.select(Number(code.at(-1))-1)
+  if(code==='KeyF')game.toggleFly()
+  if(code==='KeyT')game.slow=!game.slow
+  if(code==='KeyR')game.reset()
+  if(code==='KeyX')game.mayhem()
+  if(code==='KeyM')$('volume').click()
+})
+window.addEventListener('keyup',e=>game?.input.keys.delete(e.code))
+window.addEventListener('wheel',e=>{
+  if(playing){e.preventDefault();game.select((game.tool+(e.deltaY>0?1:2))%3)}
+},{passive:false})
+document.addEventListener('mousemove',e=>{
+  if(playing&&document.pointerLockElement===world)game.aim(e.movementX,e.movementY)
+})
+const fingers=new Map()
+function input(e){
+  if(!playing)return
+  const {clientX:x,clientY:y,pointerId:id}=e
+  const target=e.currentTarget
+  const mode=target.id
+  if(e.pointerType==='mouse'&&target===world){
+    if(e.button===0)game.input.tap=game.input.fire=true
+    if(e.button===2)game.input.zoom=true
+    if(!locked){
+      if(!pointerFallback)lock()
+      mouseX=x;mouseY=y
+      try{world.setPointerCapture(id)}catch{}
+    }
+    return
+  }
+  target.setPointerCapture(id)
+  fingers.set(id,{mode,x,y})
+  if(mode==='fire')game.input.fire=game.input.tap=true
+  if(mode==='jump')game.input.jump=true
+  if(mode==='stick')drag(e)
+  e.preventDefault()
+}
+function drag(e){
+  if(!playing)return
+  const {clientX:x,clientY:y,pointerId:id}=e
+  if(e.pointerType==='mouse'&&!locked&&e.buttons&&e.target===world){
+    game.aim(x-mouseX,y-mouseY);mouseX=x;mouseY=y
+  }
+  const f=fingers.get(id)
+  if(!f)return
+  if(f.mode==='stick'){
+    const el=$('stick'),r=el.getBoundingClientRect()
+    const dx=x-r.left-r.width/2,dy=y-r.top-r.height/2
+    const d=Math.max(Math.hypot(dx,dy),r.width*.34)
+    game.input.x=dx/d;game.input.z=-dy/d
+    el.firstElementChild.style.transform='translate('+dx/d*r.width*.29+'px,'+dy/d*r.height*.29+'px)'
+  }else if(f.mode==='world'||f.mode==='fire')game.aim(x-f.x,y-f.y,true)
+  f.x=x;f.y=y
+}
+function release(e){
+  if(!playing)return
+  const f=fingers.get(e.pointerId)
+  if(f){
+    if(f.mode==='stick'){game.input.x=game.input.z=0;$('stick').firstElementChild.style.transform=''}
+    if(f.mode==='fire')game.input.fire=false
+    if(f.mode==='jump')game.input.jump=false
+    fingers.delete(e.pointerId)
+  }else if(e.pointerType==='mouse'){
+    if(e.button===0)game.input.fire=false
+    if(e.button===2)game.input.zoom=false
+  }
+}
+for(const el of [world,$('stick'),$('fire'),$('jump')])el.onpointerdown=input
+window.addEventListener('pointermove',drag)
+window.addEventListener('pointerup',release)
+window.addEventListener('pointercancel',release)
+
