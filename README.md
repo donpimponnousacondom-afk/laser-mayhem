@@ -1,8 +1,32 @@
-# Laser Mayhem v2.3.0
+# Laser Mayhem v2.4.0
 
 [Play Laser Mayhem](https://laser-mayhem.vercel.app/)
 
-An original first-person destruction sandbox for WebGL 2 browsers. The original 598 × 598 Mayhem Island has 203 buildings, 562,555 structural blocks and six districts. There is no timer, health bar or ammo limit.
+An original first-person destruction sandbox for WebGL 2 browsers. The original 598 × 598 Mayhem Island has 203 buildings, 562,555 structural blocks and six districts. There is no health bar or ammo limit, and the only timer is the optional Blitz.
+
+## Wrecking Crew
+
+Keep breaking blocks to build a **chain**. The meter under your district badge drains if you stop for 2.6 seconds. At 300, 1,100, 2,800 and 6,500 blocks it steps up through Spree (×1.5), Rampage (×2), Cataclysm (×2.5) and Apocalypse (×3), multiplying every dollar you earn. Bring down two or more buildings within 7 seconds for a double, triple, quad or mega topple bonus.
+
+Three **contracts** sit in the top right corner: wreck a number of blocks with one tool or while airborne, topple buildings in a named district, reach a chain tier, slam sections with the glove, and more. Each pays a bounty the moment it is done, then a new job replaces it. Jobs only ask for tools you own and buildings still standing, and bounties grow as you finish more. Open contracts are saved with your career.
+
+**Blitz** starts a fresh copy of the current island with a 3-2-1 countdown and 90 seconds on the clock. Each block scores one point and each building 300, both times your chain multiplier. Street furniture adds 10 a piece and multi-topple bonuses count too. Press **R** to restart a run. The scorecard keeps your personal best. Start a Blitz from the title or the pause menu.
+
+The **trophy** cabinet lists 18 lifetime goals, from your first building to a million blocks, 20 UFOs or a 100,000-point Blitz. Each pays out once.
+
+The shop has three **weapon mods**, each switchable for free once bought:
+
+- **Cluster warheads** make every rocket burst into six bomblets.
+- **Triple blade** throws a fan of three buzzsaws. Requires the buzzsaw.
+- **Meteor shower** sends a swarm of smaller rocks after each meteor. Requires the meteor.
+
+The Mayhem meter can release a different **payload**. Buy and equip one in the shop:
+
+- **Duck drop** is the original free payload.
+- **Carpet bomb** walks sixteen blasts in a line away from you.
+- **Twister** sends a tornado through the city for 12 seconds. It tears blocks off buildings and whips up the debris.
+
+The meter does not refill while a payload is still running. **Timber cam** briefly slows time when a building you are looking at starts to fall, and floating cash shows what each hit was worth. Timber cam and contracts can be switched off in Settings.
 
 ## Groundbreakers
 
@@ -47,7 +71,7 @@ The black hole gathers nearby pieces and flings them outward. Each 2,500 broken 
 | Suppress a boot bounce on landing | Hold C |
 | Slow motion | T |
 | Release Mayhem | X |
-| Rebuild the island | R |
+| Rebuild the island or restart a Blitz | R |
 | Pause | Esc or P |
 | Mute | M |
 
@@ -98,6 +122,7 @@ For the static production build, run `npm run build` and serve `dist/`. Use `npm
 - Structural pieces of at least eight cells stay in the scene until destroyed, lost at sea or reset. Loose debris uses a pool of up to 13,000 instances, a spatial hash for approximate impacts and a height field for settling. These small particles expire or get recycled. The terrain has one-metre cells and a maximum depth of 16 metres. The seawall, transit gates, distant scenery and starting platform are fixed. The physics are tuned for arcade play.
 - `seeds.js` and `islands.js` handle world addresses, island transitions and structural snapshots. `orbital.js` coordinates `invasion.js`, `storm.js` and `strike.js`.
 - `terrain.js` cuts the surface and builds crater meshes. `ground-physics.js` rebuilds colliders for altered tiles. `clears.js` tracks district rewards. `light.js` combines the island forecast, weather choices and invasion effects.
+- `chain.js`, `contracts.js` and `trophies.js` drive the chain multiplier, paid jobs and lifetime goals. `payloads.js` runs the carpet bomb, the twister and cluster bomblets. `crew.js` draws their HUD, the Blitz scorecard and the trophy cabinet.
 - `world.js` and `powers.js` coordinate movement and tools. `rig.js`, `effects.js`, `ordnance.js`, `birds.js` and `duck.js` generate their visuals. `main.js`, `career.js` and `map.js` handle controls, progression and navigation.
 - `audio.js` plays four locally bundled banks of 93 cues with varied takes, distance filtering, stereo position, street reflections and compression. [Sound sources and credits](CREDITS.md).
 - The wide and portrait covers have their own illustrations and share a custom SVG wordmark. Lilita One, Kalam, Barlow and Barlow Condensed are served locally from Fontsource.
@@ -105,7 +130,7 @@ For the static production build, run `npm run build` and serve `dist/`. Use `npm
 
 ## Verification
 
-`npm test` checks the map, structural connectivity, district unlocks, terrain excavation, hard and soft landings, weather selection, impact fractures, rotated ray hits, recutting, swinging and throwing fallen sections, total demolition, rebuilding, bird encounters, purchases, movement upgrades, local saves, seeded layouts, island restoration, UFO encounters, strike rewards and release metadata.
+`npm test` checks the map, structural connectivity, district unlocks, terrain excavation, hard and soft landings, weather selection, impact fractures, rotated ray hits, recutting, swinging and throwing fallen sections, total demolition, rebuilding, bird encounters, purchases, movement upgrades, weapon mods, Mayhem payloads, chain tiers, contracts, trophies, Blitz scoring, local saves, seeded layouts, island restoration, UFO encounters, strike rewards and release metadata.
 
 ## Releasing an update
 

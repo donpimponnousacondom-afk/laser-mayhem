@@ -7,8 +7,8 @@
   <meta name="description" content="A seaside holiday with a whole city to demolish. Swing a skyscraper, chase UFOs and share your favorite island.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Laser Mayhem">
-  <meta property="og:title" content="Laser Mayhem v2.3.0 · Groundbreakers">
-  <meta property="og:description" content="Slam a hotel through the pavement. Clear a whole district to unlock the Haymaker or a supermassive black hole.">
+  <meta property="og:title" content="Laser Mayhem v2.4.0 · Wrecking Crew">
+  <meta property="og:description" content="Chain the chaos up to ×3, take on demolition contracts, set a 90-second Blitz record and unleash a twister on the skyline.">
   <meta property="og:url" content="https://laser-mayhem.vercel.app/">
   <meta property="og:image" content="https://laser-mayhem.vercel.app/share-2-2.jpg">
   <meta property="og:image:secure_url" content="https://laser-mayhem.vercel.app/share-2-2.jpg">
@@ -17,8 +17,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="A giant yellow duck in sunglasses and a panicking gull tower over the crumbling seafront.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Laser Mayhem v2.3.0 · Groundbreakers">
-  <meta name="twitter:description" content="Smash the streets, earn the Haymaker and bring down the skyline.">
+  <meta name="twitter:title" content="Laser Mayhem v2.4.0 · Wrecking Crew">
+  <meta name="twitter:description" content="Chain the chaos, cash in contracts and beat your Blitz best.">
   <meta name="twitter:image" content="https://laser-mayhem.vercel.app/share-2-2.jpg">
   <title>Laser Mayhem</title>
   <link rel="icon" href="/mark.svg">
@@ -71,6 +71,13 @@
 <symbol id="prizeKey" viewBox="0 0 24 24"><path d="M10 10a6.3 6.3 0 1 1 4 4l-2 2h-2v3H7v2H3v-4zM16 7l1 1"/></symbol>
 <symbol id="padlock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></symbol>
 <symbol viewBox="0 0 24 24" id="climateIcon"><path d="M7 16a5 5 0 1 1 9-5M10 1v2M2 5l2 2M1 12h2M17 5l-1 1M9 21a3 3 0 0 1 0-6A5 5 0 0 1 19 15a3 3 0 0 1 0 6Z"/></symbol>
+<symbol id="cluster" viewBox="0 0 24 24"><path d="M2 22L8 16M8 16L11 7 17 13ZM11 7L15 3 21 9 17 13"/><circle cx="17.5" cy="18" r="1.7"/><circle cx="21.5" cy="15" r="1.2"/><circle cx="13" cy="21.5" r="1.2"/><circle cx="21" cy="21" r="1"/></symbol>
+<symbol id="duckIcon" viewBox="0 0 24 24"><path d="M3.5 14C3.5 19 8 21.5 13.5 21.5S22 18.5 21 13.5L17 13.5C19 9.5 17 4.5 12.5 4.5S7.5 9 8.5 12.5C5.5 12.5 3.5 12.5 3.5 14ZM8.4 8.6L3.2 9.6 8.3 11M12.6 8.3H12.7"/></symbol>
+<symbol id="bomb" viewBox="0 0 24 24"><circle cx="10" cy="14.5" r="7"/><path d="M14.8 9.6L17.4 7M16 5.6L18.8 8.4M20 3.6V2M21.8 5.6H23.3M21.3 4L22.4 2.9M6.6 12.4Q7.4 10.4 9.6 10"/></symbol>
+<symbol id="twister" viewBox="0 0 24 24"><path d="M2 3.5H22M4.5 8H20M7.5 12.5H17M9.5 17H15M10.5 21H13"/></symbol>
+<symbol id="trophy" viewBox="0 0 24 24"><path d="M7 2.5H17V9A5 5 0 0 1 7 9ZM7 4.5H3Q3 10 7.6 10.6M17 4.5H21Q21 10 16.4 10.6M12 14V18M7.5 21.5H16.5V18H7.5Z"/></symbol>
+<symbol id="timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="8.5"/><path d="M12 13.5L15.5 10M9.5 1.8H14.5M12 1.8V5M19.4 5.6L21 4"/></symbol>
+<symbol id="clip" viewBox="0 0 24 24"><path d="M8 4H5V22H19V4H16M8 2H16V6H8ZM8 11H16M8 15H16M8 19H13"/></symbol>
 </defs>
 </svg>
 <canvas id="world" tabindex="-1" aria-label="Laser Mayhem game"></canvas>
@@ -79,11 +86,13 @@
     <source media="(max-aspect-ratio:4/5)" srcset="/boardwalk-tall.webp">
     <img src="/boardwalk.webp" fetchpriority="high" alt="">
   </picture>
-  <button id="version"><svg><use href="#book"/></svg> Changelog <strong>v2.3.0</strong></button>
+  <button id="version"><svg><use href="#book"/></svg> Changelog <strong>v2.4.0</strong></button>
   <div class="menu">
     <h1><img src="/logo.svg" alt="Laser Mayhem" draggable="false"></h1>
     <div class="actions">
       <button class="primary" id="start"><span><svg><use href="#play"/></svg>Play</span></button>
+      <div class="row feature"><button id="homeBlitz"><span><svg><use href="#timer"/></svg>Blitz<small id="homeBest"></small></span></button>
+      <button id="homeTrophies"><span><svg><use href="#trophy"/></svg>Trophies<small id="homeTrophyCount"></small></span></button></div>
       <div class="row"><button id="homeShop"><span><svg><use href="#souvenir"/></svg>Shop</span></button>
       <button id="controls"><span><svg><use href="#gamepad"/></svg>Controls</span></button>
       <button id="settings"><span><svg><use href="#cog"/></svg>Settings</span></button></div>
@@ -108,9 +117,14 @@
    <button id="shop" title="Upgrade shop (B)" aria-label="Upgrade shop"><kbd>B</kbd><svg><use href="#cash"/></svg><strong id="wallet">$0</strong><span>Shop</span><em id="keyCount" hidden></em></button>
    <button id="map" title="City map (Tab)" aria-label="City map"><kbd>Tab</kbd><svg><use href="#mapIcon"/></svg><span>Map</span></button>
  </div>
- <div id="mult"><span></span><small id="signal"></small>
+ <div id="mult"><span></span><div id="chain" hidden><strong></strong><em></em><i></i></div><small id="signal"></small>
    <div id="goal" hidden><span></span><strong></strong><i></i></div>
  </div>
+ <div id="jobs" hidden><header><svg><use href="#clip"/></svg>Contracts</header><ol></ol></div>
+ <div id="blitzHud" hidden><svg><use href="#timer"/></svg><strong></strong><span><small>Score</small><b></b></span></div>
+ <div id="popups"></div>
+ <div id="callouts"></div>
+ <div id="banner" hidden><svg><use href="#trophy"/></svg><div><small>Trophy unlocked</small><strong></strong></div><b></b></div>
  <div id="remnant" hidden><span></span></div>
  <div id="powerMeter" hidden></div>
  <div id="tracker" hidden></div>
@@ -147,14 +161,26 @@
  <h2 id="heading"></h2>
  <div id="pauseMenu">
    <button id="resume" class="primary"><span><svg><use href="#play"/></svg>Resume</span></button>
-   <button id="rebuild"><span><svg><use href="#restart"/></svg>Rebuild city</span></button>
+   <button id="rebuild"><span><svg><use href="#restart"/></svg><b>Rebuild city</b></span></button>
+   <button id="pauseBlitz"><span><svg><use href="#timer"/></svg>Blitz  ·  90 seconds</span></button>
    <button id="time">Slow motion<span id="slowState">Off</span></button>
    <button id="openShop"><span><svg><use href="#cash"/></svg>Shop</span></button>
    <button id="openMap"><span><svg><use href="#mapIcon"/></svg>City map</span></button>
    <button id="openControls">Controls</button><button id="openSettings">Settings</button>
    <button id="pauseWorld">Worlds</button><button id="pauseLog">Changelog</button>
    <button id="openClimate"><span><svg><use href="#climateIcon"/></svg> Climate</span></button>
+   <button id="openTrophies"><span><svg><use href="#trophy"/></svg> Trophies</span></button>
    <button id="quit">Main menu</button>
+ </div>
+ <div id="blitzMenu">
+   <div id="blitzResult"><small>Final score</small><strong></strong><em hidden>New best!</em></div>
+   <dl id="blitzStats"></dl>
+   <button id="blitzAgain" class="primary"><span><svg><use href="#timer"/></svg>Go again</span></button>
+   <div class="pair"><button id="blitzKeep">Keep wrecking</button><button id="blitzQuit">Main menu</button></div>
+ </div>
+ <div id="trophiesMenu">
+   <dl id="lifetime"></dl>
+   <div id="trophyList"></div>
  </div>
  <div id="shopMenu">
    <div id="balance"><svg><use href="#cash"/></svg><strong></strong><span></span></div>
@@ -190,7 +216,7 @@
     <p>Jump / hold to boost <kbd>Space</kbd></p>
     <p>Toggle flight / descend <span><kbd>F</kbd> <kbd>C</kbd></span></p>
     <p>Slow motion / mayhem <span><kbd>T</kbd> <kbd>X</kbd></span></p>
-    <p>Rebuild / pause <span><kbd>R</kbd> <kbd>Esc</kbd></span></p>
+    <p>Rebuild or restart Blitz / pause <span><kbd>R</kbd> <kbd>Esc</kbd></span></p>
    </div>
    <div id="touchHelp">
     <p>Drag the left stick to move. Swipe on the right to aim or hold the crosshair button to fire while aiming.</p>
@@ -198,7 +224,7 @@
     <p>Tap your cash for upgrades or the map to travel. Pause for slow motion or a fresh city.</p>
    </div>
    <p class="note">Swing the grav glove down hard to shatter a wall against the street. Hold jump to climb out of craters. Charge the Haymaker by holding fire, then release. Punch down for a street flip.</p>
-   <p class="note">Sweep the laser across a floor to cut a tower in half. Break 2,500 blocks to unleash Mayhem. Chain 1,200 blocks to draw out UFOs. Clear the skies to earn an orbital strike.</p>
+   <p class="note">Sweep the laser across a floor to cut a tower in half. Break 2,500 blocks to unleash Mayhem. Keep wrecking without a pause to raise your cash multiplier. Chain 1,200 blocks to draw out UFOs. Clear the skies to earn an orbital strike.</p>
  </div>
  <div id="climateMenu"></div>
  <div id="settingsMenu">
@@ -207,6 +233,8 @@
     <label>Graphics <select id="quality"><option value="auto">Auto</option><option value="high">High</option><option value="low">Performance</option></select></label>
     <label><span>Comic ink<small>Draw outlines and print texture on the city.</small></span><input type="checkbox" id="ink"></label>
     <label>Camera shake <input type="checkbox" id="shake"></label>
+    <label><span>Timber cam<small>Slow down for a moment as a building you watch begins to fall.</small></span><input type="checkbox" id="timber"></label>
+    <label><span>Contracts<small>Show three paid demolition jobs on screen.</small></span><input type="checkbox" id="jobsOn"></label>
     <label>Invert vertical look <input type="checkbox" id="invert"></label>
     <label><span>Angry gulls<small>Disturb a nest and the flock fights back.</small></span><input type="checkbox" id="birds"></label>
     <label><span>UFO invasions<small>Storms, lightning and orbital rewards.</small></span><input type="checkbox" id="invasions"></label>

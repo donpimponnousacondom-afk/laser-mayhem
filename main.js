@@ -2,11 +2,12 @@ import {climatePanel} from './climate-ui.js'
 import {prizeShop,prizeIcons,districtHUD} from './prizes.js'
 import {showWorlds,eventHUD} from './expansion.js'
 import {readAddress,shareURL} from './seeds.js'
-import {Career,upgrades,cash} from './career.js'
+import {Career,upgrades,payloads,cash} from './career.js'
 import {showMap} from './map.js'
 import {lots} from './layout.js'
 import {Sound} from './audio.js'
 import {pointerLock} from './pointer.js'
+import {crewHUD,showTrophies,showBlitz,homeBadges} from './crew.js'
 import credits from './CREDITS.md?raw'
 const $=id=>document.getElementById(id)
 const world=$('world'),hud=$('hud'),dlg=$('dialog')
@@ -19,7 +20,7 @@ sound.pause(true)
 $('cityTotal').textContent='/ '+lots.length
 setInterval(()=>career.save(),950)
 window.addEventListener('pagehide',()=>career.save())
-const prefs={sky:'island',weather:'island',level:83,sensitivity:100,quality:'auto',ink:true,shake:true,invert:false,birds:true,invasions:true}
+const prefs={sky:'island',weather:'island',level:83,sensitivity:100,quality:'auto',ink:true,shake:true,timber:true,jobsOn:true,invert:false,birds:true,invasions:true}
 try{Object.assign(prefs,JSON.parse(localStorage.getItem('mayhem.settings')||'{}'))}catch{}
 const touch=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0&&innerWidth<1100
 document.body.classList.toggle('touch',touch)
@@ -78,40 +79,71 @@ function refreshArsenal(){
   arsenal.forEach((b,i)=>b.hidden=!career.hasTool(i))
   text($('wallet'),cash(career.wallet))
   $('arsenal').classList.toggle('expanded',arsenal.filter(el=>!el.hidden).length>=4)
+  text($('special').querySelector('span'),payloads.find(p=>p.id===career.payload).short)
+  homeBadges(career)
 }
 refreshArsenal()
 function shop(){
   prizeShop(career,started?game:null,sound,()=>{refreshArsenal();shop()},resume)
   text($('balance').querySelector('strong'),cash(career.wallet))
   text($('balance').lastElementChild,'$'+(1+career.level.profit*.5)+' / block')
-  $('upgrades').replaceChildren()
-  for(const entry of upgrades){
-    const {id,tool,tip,name,icon,color,cost,toggle}=entry
+  const list=$('upgrades')
+  list.replaceChildren()
+  const group=(label,note)=>{
+    const h=document.createElement('h3')
+    h.className='group';h.textContent=label
+    if(note){const s=document.createElement('small');s.textContent=note;h.append(s)}
+    list.append(h)
+  }
+  const card=(entry,{badge='',action,cls,disabled,click})=>{
+    const b=document.createElement('button')
+    b.style.setProperty('--item',entry.color)
+    b.disabled=disabled
+    b.className=cls
+    b.dataset.id=entry.id
+    b.innerHTML='<svg><use href="#'+entry.icon+'"/></svg><span><strong>'+entry.name+'<em>'+badge+'</em></strong><small>'+entry.tip+'</small></span><b>'+action+'</b>'
+    b.onclick=click
+    list.append(b)
+  }
+  const bought=(id,fresh,tool)=>{
+    if(fresh){
+      sound.unlock()
+      sound.event('buy')
+      if(started&&tool!==undefined)game.select(tool)
+    }
+    refreshArsenal()
+    shop()
+    list.querySelector('[data-id='+id+']')?.focus({preventScroll:true})
+  }
+  const upgrade=entry=>{
+    const {id,tool,cost,toggle,needs}=entry
     const n=career.level[id],price=cost[n],owned=n===cost.length
     const canUse=owned&&(toggle||tool!==undefined&&started)
-    const b=document.createElement('button')
-    b.style.setProperty('--item',color)
-    const badge=cost.length>1?' '+n+'/'+cost.length:''
-    const action=!owned?cash(price):toggle?(career.active(id)?'On':'Off'):canUse?(game.tool===tool?'Equipped':'Equip'):'Owned'
-    b.disabled=owned?!canUse:price>career.wallet
-    b.className=owned?'owned':price>career.wallet?'unfunded':'buy'
-    b.dataset.id=id
-    b.innerHTML='<svg><use href="#'+icon+'"/></svg><span><strong>'+name+'<em>'+badge+'</em></strong><small>'+tip+'</small></span><b>'+action+'</b>'
-    b.onclick=()=>{
-      if(owned&&tool!==undefined&&started){
-        game.select(tool);resume();return
+    const missing=needs&&!career.level[needs]
+    const action=missing?'Needs '+upgrades.find(e=>e.id===needs).name:!owned?cash(price):toggle?(career.active(id)?'On':'Off'):canUse?(game.tool===tool?'Equipped':'Equip'):'Owned'
+    card(entry,{
+      badge:cost.length>1?' '+n+'/'+cost.length:'',action,
+      disabled:missing||(owned?!canUse:price>career.wallet),
+      cls:missing?'unfunded needs':owned?'owned':price>career.wallet?'unfunded':'buy',
+      click(){
+        if(owned&&tool!==undefined&&started){game.select(tool);resume();return}
+        if(career.buy(id))bought(id,!owned,tool)
       }
-      if(!career.buy(id))return
-      if(!owned){
-        sound.unlock()
-        sound.event('buy')
-        if(started&&tool!==undefined)game.select(tool)
-      }
-      refreshArsenal()
-      shop()
-      $('upgrades').querySelector('[data-id='+id+']').focus({preventScroll:true})
-    }
-    $('upgrades').append(b)
+    })
+  }
+  group('Tools and gear')
+  for(const entry of upgrades)if(entry.mod===undefined)upgrade(entry)
+  group('Weapon mods','Switch any mod off for free')
+  for(const entry of upgrades)if(entry.mod!==undefined)upgrade(entry)
+  group('Mayhem payload','Fills every 2,500 blocks  ·  X to release')
+  for(const entry of payloads){
+    const owned=!!career.level[entry.id],equipped=career.payload===entry.id
+    card(entry,{
+      action:equipped?'Equipped':owned?'Equip':cash(entry.cost),
+      disabled:equipped||!owned&&entry.cost>career.wallet,
+      cls:equipped?'owned':owned||entry.cost<=career.wallet?'buy':'unfunded',
+      click(){if(career.buy(entry.id))bought(entry.id,!owned)}
+    })
   }
 }
 function overlay(name){
@@ -136,7 +168,7 @@ function go(place){
     start()
   }
 }
-const menus={climate:'Climate',log:'Changelog',worlds:'Worlds',shop:'Upgrade shop',map:'City map',pause:'Paused',controls:'Controls',settings:'Settings',credits:'Sound credits'}
+const menus={climate:'Climate',log:'Changelog',worlds:'Worlds',shop:'Upgrade shop',map:'City map',pause:'Paused',controls:'Controls',settings:'Settings',credits:'Sound credits',blitz:'Time!',trophies:'Trophies'}
 function show(next){
   for(const name in menus)$(name+'Menu').hidden=next!==name
   viaMap=panel==='map'&&next==='worlds'&&started&&dlg.open
@@ -149,8 +181,12 @@ function show(next){
   }
   if(next==='worlds')showWorlds(selected,go)
   if(next==='pause'){
-    for(const id of ['time','pauseWorld','openMap','openShop','openClimate'])$(id).disabled=!!game.orbital.shot||!!game.transition
+    for(const id of ['time','pauseWorld','openMap','openShop','openClimate','pauseBlitz','rebuild'])$(id).disabled=!!game.orbital.shot||!!game.transition
+    text($('rebuild').querySelector('b'),game.blitz?'Restart blitz':'Rebuild city')
+    $('pauseBlitz').hidden=!!game.blitz
   }
+  if(next==='trophies')showTrophies(career)
+  if(next==='blitz')showBlitz(game.blitz,career)
   if(next==='shop')shop()
   if(next==='map'){
     showMap($('mapMenu'),game,id=>{game.travel(id);resume()})
@@ -166,9 +202,11 @@ function show(next){
   if(!dlg.open)dlg.showModal()
   dlg.scrollTop=0
   if(next==='pause')$('resume').focus()
+  else if(next==='blitz')$('blitzAgain').focus()
   else $('close').focus()
 }
 function close(){
+  if(panel==='blitz'&&started){keepWrecking();return}
   if(viaMap)show('map')
   else if(panel==='credits')show('settings')
   else if(panel==='pause'||direct&&started)resume()
@@ -177,6 +215,16 @@ function close(){
 }
 $('controls').onclick=$('openControls').onclick=()=>show('controls')
 $('settings').onclick=$('openSettings').onclick=()=>show('settings')
+$('homeTrophies').onclick=$('openTrophies').onclick=()=>show('trophies')
+$('homeBlitz').onclick=()=>start(true)
+$('pauseBlitz').onclick=()=>{game.startBlitz();resume()}
+$('blitzAgain').onclick=()=>{game.startBlitz();resume()}
+function keepWrecking(){
+  game.blitz=null
+  resume()
+}
+$('blitzKeep').onclick=keepWrecking
+$('blitzQuit').onclick=()=>{game.blitz=null;$('quit').onclick()}
 $('credits').onclick=()=>show('credits')
 $('close').onclick=close
 dlg.addEventListener('cancel',e=>{e.preventDefault();close()})
@@ -214,9 +262,25 @@ const ui={
     text($('toast'),msg);toastTimer=seconds
     if(msg)$('toast').animate([{scale:1.28,opacity:.2},{scale:1,opacity:1}],{duration:195})
   },
+  callout:(msg,color,size,duration)=>crewHUD.callout(msg,color,size,duration),
+  popup:(at,value)=>crewHUD.popup(at,value),
+  contract(job){
+    crewHUD.callout('Contract done   +'+cash(job.reward),'#9cf06a',.95)
+  },
+  trophy:t=>{crewHUD.trophy(t);homeBadges(career)},
+  blitzOver(){
+    // Freeze the run where it ended and show the scorecard.
+    playing=false;direct=false;career.save()
+    game.clearInputs();sound.pause(true)
+    fingers.clear();$('stick').firstElementChild.style.transform=''
+    pointer.leave()
+    homeBadges(career)
+    show('blitz')
+  },
   tick(g,dt,cool){
     eventHUD(g)
     districtHUD(g)
+    crewHUD.tick(g,dt,prefs)
     if(this.lastKeys!==career.keys){this.lastKeys=career.keys;prizeIcons(career,arsenal)}
     if((tipTimer-=Math.min(.08,dt))<=0)text($('tips'),'')
     if((toastTimer-=Math.min(.08,dt))<=0)text($('toast'),'')
@@ -231,7 +295,10 @@ const ui={
     text($('mult').firstElementChild,g.combo>0?'+'+cash(g.combo):'')
     const ability=$('special')
     ability.disabled=g.charge<2500
-    if(!career.keys&&g.charge>=2500&&lastCharge<2500&&!g.ended&&!g.orbital.busy&&!g.orbital.aiming)this.tip(touch?'Tap Mayhem to unleash it':'Mayhem ready    •    Press X',3.3)
+    if(!career.keys&&g.charge>=2500&&lastCharge<2500&&!g.ended&&!g.orbital.busy&&!g.orbital.aiming){
+      const name=$('special').querySelector('span').textContent
+      this.tip(touch?'Tap '+name+' to unleash it':name+' ready    •    Press X',3.3)
+    }
     lastCharge=g.charge
     const width=percent(g.charge/2500)
     ability.firstElementChild.style.width=width
@@ -268,18 +335,20 @@ function resume(){
   world.focus();pointer.enter();prev=performance.now()
   frames=frameTimer=0
 }
-function start(){
+function start(blitz=false){
   if(loading||playing)return
   sound.unlock()
   pointer.enter()
-  if(game){game.begin(selected);ui.transit(null);ui.toast('');launch();return}
+  if(game){game.begin(selected);ui.transit(null);ui.toast('');if(blitz)game.startBlitz();launch();return}
   loading=true
   $('status').textContent='Building '+selected.name+'…'
   $('start').disabled=true
   import('./world.js').then(async ({Game,physicsReady})=>{
     await physicsReady
     game=new Game(world,sound,prefs,ui,career,selected)
+    if(import.meta.env.DEV)window.mayhem=game
     loading=false
+    if(blitz)game.startBlitz()
     launch()
     requestAnimationFrame(loop)
   }).catch(e=>{
@@ -319,15 +388,21 @@ function loop(t){
   }
   requestAnimationFrame(loop)
 }
-$('start').onclick=start
+$('start').onclick=()=>start()
 $('pauseGame').onclick=pause
 $('resume').onclick=resume
 $('quit').onclick=()=>{
+  if(game)game.blitz=null
   started=false;direct=false;dlg.close()
   $('home').hidden=$('corner').hidden=false;hud.hidden=true
+  homeBadges(career)
   $('start').focus()
 }
-$('rebuild').onclick=()=>{game.reset();resume()}
+function rebuild(){
+  if(game.blitz)game.startBlitz()
+  else game.reset()
+}
+$('rebuild').onclick=()=>{rebuild();resume()}
 $('time').onclick=()=>{game.slow=!game.slow;text($('slowState'),game.slow?'On':'Off')}
 $('fly').onclick=()=>game.toggleFly()
 $('orbital').onclick=()=>game.orbital.toggle()
@@ -367,7 +442,7 @@ window.addEventListener('keydown',e=>{
   if(code==='Tab')overlay('map')
   if(code==='KeyF')game.toggleFly()
   if(code==='KeyT')game.slow=!game.slow
-  if(code==='KeyR')game.reset()
+  if(code==='KeyR')rebuild()
   if(code==='KeyX')game.mayhem()
   if(code==='KeyM')$('volume').click()
 })

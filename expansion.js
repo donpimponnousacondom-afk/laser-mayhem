@@ -3,6 +3,15 @@ import './expansion.css'
 const $=id=>document.getElementById(id)
 const text=(el,v)=>{if(el.textContent!==v)el.textContent=v}
 const notes=[
+  ['2.4.0','Wrecking Crew',[
+    'Keep the destruction going to build a chain. Spree, Rampage, Cataclysm and Apocalypse raise your cash multiplier up to ×3. Bring buildings down close together for a double or triple topple bonus.',
+    'Three paid contracts wait in the corner. Finish one and a new job takes its place. Bounties grow as you complete more.',
+    'Blitz gives you 90 seconds on a fresh city. Chase a high score from the title or pause screen, and press R to go again.',
+    'Eighteen trophies track your lifetime wrecking and each pays a cash bonus. Open the cabinet from the title or pause screen.',
+    'New weapon mods in the shop: cluster warheads for the RPG, a triple buzzsaw and a meteor shower.',
+    'Swap the duck drop for a Carpet bomb or a Twister. The Mayhem meter waits until the current payload has finished before it refills.',
+    'Timber cam slows time for a moment as a building starts to fall. Cash pops up where you earn it. Both cam and contracts can be switched off in Settings.'
+  ]],
   ['2.3.0','Groundbreakers',[
     'Press K or tap the weather icon to change the light and weather. Try Neon City in the rain, or let each island choose its own forecast.',
     'Click the game to recover mouse look when the browser drops a lock request.',

@@ -422,6 +422,46 @@ export class Effects {
     }
   }
 
+  // A funnel of wind strokes that widens with height and snakes as it climbs.
+  // The spiral matches the blasts in payloads.js, so cuts follow the visible column.
+  twister(point,time,fade){
+    const {x,y,z}=point
+    const n=210
+    for(let i=0;i<n;i++){
+      const h=i/n
+      const lean=Math.sin(time*.9+h*2.4)*h*h*6
+      const cx=x+lean, cz=z+Math.cos(time*.7+h*2)*h*h*4.5
+      const yy=y+h*64+.7*Math.sin(time*2.3+i)
+      const r=(1.6+h*3.8+h*h*16)*fade
+      const spin=time*(6.6-3.6*h)+i*2.39996
+      const arc=.5+.22*(i%3)
+      const w=(.38+h*1.7)*fade
+      // Mostly dusty violet strokes so the column reads against a bright sky,
+      // with a few pale ones catching the light.
+      const light=i%4===0
+      const tone=.85+.05*(i%4)
+      const R=light?.93:.25*tone, G=light?.9:.17*tone, B=light?.86:.27*tone
+      this.streaks.put(cx+Math.cos(spin)*r,yy,cz+Math.sin(spin)*r,w*.25,
+        cx+Math.cos(spin+arc)*r,yy+.9+h*1.6,cz+Math.sin(spin+arc)*r,w,
+        R,G,B,(light?.75:.92)*fade)
+    }
+    // Dust carried up and around the column gives the funnel some body.
+    for(let i=0;i<4;i++){
+      const h=Math.sqrt(rand())*.85
+      const r=(1.6+h*3.8+h*h*16)*fade*range(.55,.95)
+      const a=range(0,TAU), s=Math.sin(a), c=Math.cos(a)
+      const lean=Math.sin(time*.9+h*2.4)*h*h*6
+      this._cloud(x+lean+c*r,y+h*64,z+Math.cos(time*.7+h*2)*h*h*4.5+s*r,-s*r*1.6,range(2,5),c*r*1.6,
+        (1.2+h*3.6)*fade,range(.45,.8),0,1)
+    }
+    // A churning skirt of dust where the column meets the street.
+    for(let i=0;i<3;i++){
+      const a=range(0,TAU), d=range(1.2,6.5)
+      const s=Math.sin(a), c=Math.cos(a)
+      this._cloud(x+c*d,y+.35,z+s*d,-s*7+c*1.5,range(1.4,5.2),c*7+s*1.5,range(1.3,2.8)*fade,range(.55,1.05),0,1)
+    }
+  }
+
   _cloud(x,y,z,vx,vy,vz,r,life,heat,mode) {
     const p=this.puff.get(x,y,z,life,r)
     p.vx=vx; p.vy=vy; p.vz=vz
