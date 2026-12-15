@@ -10,7 +10,7 @@ const clamp=(v,lo,hi)=>min(max(lo,v),hi)
 const distance=245
 const cooldowns=[.085,.66,2.4]
 const box=new T.BoxGeometry()
-const pad={x:10,y:23,z:64}
+const pad={x:10,y:23,z:71}
 function skyDeck(scene) {
   const mesh=new T.InstancedMesh(box,new T.MeshLambertMaterial(),192)
   const m=new T.Matrix4(),color=new T.Color()
@@ -71,17 +71,17 @@ export class Game {
   }
   reset(first=false){
     if(!first){this.city.reset();this.fx.reset();this.sound.laser(false)}
-    Object.assign(this,{yaw:-Math.atan2(10,48),pitch:.045,tool:0,well:null,
+    Object.assign(this,{yaw:-Math.atan2(10,51),pitch:.083,tool:0,well:null,
       combo:0,comboTime:0,charge:0,scored:0,projectiles:[],ducks:[],beamTime:0,
       kick:0,shake:0,zoom:0,stepClock:0,stepPhase:0,speed:0,flying:false,
-      ground:true,slow:false,jumpTime:0,laserClock:0,cool:[0,0,0],hit:0,ended:false})
-    this.pos.set(8,23,66);this.vel.set(0,0,0);this.kickback.set(0,0,0)
+      ground:true,slow:false,jumpTime:0,laserClock:0,bore:null,cool:[0,0,0],hit:0,ended:false})
+    this.pos.set(8,23,69);this.vel.set(0,0,0);this.kickback.set(0,0,0)
     this.clearInputs()
     for(const duck of this.rain)this.scene.remove(duck)
     this.rain.length=0
     this.ui.select(0)
     this.ui.toast(first?'':'City rebuilt')
-    this.ui.tip(this.ui.touch?'Swipe to aim  •  Hold ◎ to fire':'Hold to fire   •   WASD to move   •   Space to boost',6)
+    this.ui.tip(first?(this.ui.touch?'Swipe to aim  •  Hold ◎ to fire':'Hold to fire   •   WASD to move   •   Space to boost'):'',6)
   }
   clearInputs(){
     this.input.keys.clear()
@@ -124,7 +124,7 @@ export class Game {
   }
   select(i){
     if(i===this.tool)return
-    this.tool=i;this.kick=.15;this.beamTime=0
+    this.tool=i;this.kick=.15;this.beamTime=0;this.bore=null;this.laserClock=0
     this.ui.select(i)
     this.sound.event('switch')
   }
@@ -209,7 +209,7 @@ export class Game {
     this.zoom+=((this.input.zoom?1:0)-this.zoom)*(1-Math.exp(-16*dt))
     this.kick*=Math.exp(-dt*8.2)
     const j=this.prefs.shake?min(1,this.shake):0
-    const bob=this.prefs.shake?.047*this.speed*sin(this.stepPhase):0
+    const bob=this.prefs.shake ? .047*this.speed*sin(this.stepPhase):0
     c.position.copy(this.pos);c.position.y+=1.72+bob
     c.rotation.set(this.pitch+.027*j*(random()-.5)+.013*this.kick,this.yaw+.024*j*(random()-.5),j*.013*(random()-.5),'YXZ')
     c.getWorldDirection(this.forward)
@@ -236,6 +236,7 @@ export class Game {
   mayhem(){
     if(this.charge<2500)return
     this.charge=0
+    this.ui.tip('')
     const origin=this.camera.position
     const d=this.city.trace(origin,this.forward)
     const at=origin.clone().addScaledVector(this.forward,d<distance?d:48)
@@ -245,7 +246,7 @@ export class Game {
       const radius=i?random()*26+5:0
       const x=clamp(at.x+radius*cos(i*2.39),-64,64),z=clamp(at.z+radius*sin(i*2.39),-64,64)
       const obj=this.duck.clone()
-      obj.position.set(x,max(74,at.y+32),z)
+      obj.position.set(x,max(88,at.y+32),z)
       obj.rotation.y=Math.atan2(origin.x-x,origin.z-z)
       this.rain.push(obj);this.ducks.push({obj,t:-i*.24,vy:-32,spin:random()-.5})
     }
@@ -254,6 +255,7 @@ export class Game {
     const {input,forward,tool,camera,fx,city}=this
     const fire=input.fire||input.tap
     const laser=fire&&tool===0
+    if(!laser){this.laserClock=0;this.bore=null}
     this.beamTime=laser?min(1,this.beamTime+dt*1.2):0
     for(let i=0;i<3;i++)this.cool[i]=max(0,this.cool[i]-dt)
     this.rig.update(dt,camera.aspect,tool,laser?1:0,this.kick,this.speed,this.time,this.zoom)
@@ -265,16 +267,38 @@ export class Game {
       const from=this.muzzle()
       if(laser){
         const contact=t<distance
-        const power=.53+.47*this.beamTime
+        const power=.62+.38*this.beamTime
         this.shake=max(this.shake,.10)
         this.sound.laser(true,contact?aim:null)
         if(!this.cool[0]&&contact){
           const r=2.28+this.beamTime*1.62
           const amount=city.blast(aim,r,16+this.beamTime*9,'laser')
-          if(amount)this.sound.event('hit',aim,min(1,.17+amount/75))
+          if(amount){
+            this.sound.event('hit',aim,min(1,.17+amount/75))
+            // A sustained shot gradually widens the entry wound. Moving the beam
+            // away cancels the pulse, so brief taps still make surgical holes.
+            if(!this.bore)this.bore={point:aim.clone(),dir:forward.clone(),depth:t,heat:0}
+          }
           fx.boom(aim,r*.84,'laser')
           this.cool[0]=cooldowns[0]
           this.kick=.32
+        }
+        if(this.bore){
+          const b=this.bore
+          const miss=origin.clone().addScaledVector(forward,b.depth).distanceTo(b.point)
+          if(miss>3.9||forward.dot(b.dir)<.975){this.bore=null}
+          else if((b.heat+=dt)>.98){
+            const center=b.point.clone().addScaledVector(b.dir,4.7)
+            const radius=7.65+min(3,this.laserClock*1.35)
+            const chunks=city.blast(center,radius,27,'surge')
+            if(chunks>0){
+              fx.boom(center,radius*.65,'blast')
+              this.sound.event('blast',center,.79)
+              this.shake=.52;this.kick=.67
+              this.laserClock++
+              b.heat=0
+            }else{this.bore=null;this.laserClock=0}
+          }
         }
         fx.beam(from,aim,power,contact)
       }else if(!this.cool[tool]){
@@ -331,16 +355,16 @@ export class Game {
       const collision=city.trace(low,down,d+.05)
       p.y-=d
       if(collision<=d||p.y<=4){
-        this.scene.remove(obj);this.ducks.splice(j,1)
+        this.scene.remove(obj);this.ducks.splice(j,1);this.rain.splice(this.rain.indexOf(obj),1)
         this.explode(p.clone().addScaledVector(down,3.9),11.2,39)
         this.sound.event('quack',p,1.4)
       }
     }
   }
   frame(elapsed){
-    const dt=min(.08,elapsed)*(this.slow?.24:1)
+    const dt=min(.08,elapsed)*(this.slow ? .24 : 1)
     this.time+=dt
-    this.move(min(.08,elapsed)*(this.slow?.6:1))
+    this.move(min(.08,elapsed)*(this.slow ? .6 : 1))
     this.view(dt)
     this.sound.update(dt,this.camera.position,this.forward,this.slow)
     this.attack(dt)

@@ -9,7 +9,7 @@ const touch=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0&&
 document.body.classList.toggle('touch',touch)
 let game,playing=false,started=false,loading=false,panel='',lastVolume=83,prev=0,frames=0,frameTimer=0
 let tipTimer=0,toastTimer=0,pointerFallback=false,locked=false
-let mouseX=0,mouseY=0,lastCharge=0
+let mouseX=0,mouseY=0,lastCharge=0,newLock=true
 const icons=['#57eeff','#ffbf1d','#db9cff']
 const arsenal=[...document.querySelectorAll('[data-tool]')]
 const text=(el,str)=>{if(el.textContent!==String(str))el.textContent=str}
@@ -91,15 +91,15 @@ const ui={
     if(msg)$('toast').animate([{scale:1.28,opacity:.2},{scale:1,opacity:1}],{duration:195})
   },
   tick(g,dt,cool){
-    if((tipTimer-=dt)<=0||g.input.fire)text($('tips'),'')
-    if((toastTimer-=dt)<=0)text($('toast'),'')
+    if((tipTimer-=Math.min(.08,dt))<=0)text($('tips'),'')
+    if((toastTimer-=Math.min(.08,dt))<=0)text($('toast'),'')
     text($('state'),[g.flying?'Flight':'',g.slow?'Slow-mo':''].filter(Boolean).join('  /  '))
     text($('count'),g.city.down)
     text($('score'),g.scored.toLocaleString('en-US'))
     text($('mult').firstElementChild,g.combo>=100?'+'+g.combo.toLocaleString('en-US'):'')
     const ability=$('special')
     ability.disabled=g.charge<2500
-    if(g.charge>=2500&&lastCharge<2500)this.tip(touch?'Tap Mayhem to unleash it':'Mayhem ready    •    Press X',3.3)
+    if(g.charge>=2500&&lastCharge<2500&&!g.ended)this.tip(touch?'Tap Mayhem to unleash it':'Mayhem ready    •    Press X',3.3)
     lastCharge=g.charge
     const width=percent(g.charge/2500)
     ability.firstElementChild.style.width=width
@@ -127,7 +127,7 @@ document.addEventListener('pointerlockerror',fallback)
 document.addEventListener('pointerlockchange',()=>{
   const wasLocked=locked
   locked=document.pointerLockElement===world
-  if(locked)pointerFallback=false
+  if(locked){pointerFallback=false;newLock=true}
   else if(wasLocked&&playing)pause()
 })
 function pause(){
@@ -149,7 +149,7 @@ function start(){
   if(loading||playing)return
   sound.unlock()
   pointerFallback=false
-  if(game){game.reset(true);launch();return}
+  if(game){game.reset();ui.toast('');launch();return}
   loading=true
   $('status').textContent='Building the city…'
   $('start').disabled=true
@@ -235,7 +235,26 @@ window.addEventListener('wheel',e=>{
   if(playing){e.preventDefault();game.select((game.tool+(e.deltaY>0?1:2))%3)}
 },{passive:false})
 document.addEventListener('mousemove',e=>{
-  if(playing&&document.pointerLockElement===world)game.aim(e.movementX,e.movementY)
+  if(playing&&document.pointerLockElement===world){
+    // Some browsers report the cursor warp into the canvas as one giant move.
+    const delta=Math.hypot(e.movementX,e.movementY)
+    if(!delta)return
+    const skip=(newLock&&delta>100)||delta>Math.max(300,Math.min(innerWidth,innerHeight)*.55)
+    newLock=false
+    if(skip)return
+    game.aim(e.movementX,e.movementY)
+  }
+})
+// Mouse events fire for each button even when the other is already down.
+world.addEventListener('mousedown',e=>{
+  if(!playing||e.sourceCapabilities?.firesTouchEvents)return
+  if(e.button===0)game.input.tap=game.input.fire=true
+  if(e.button===2)game.input.zoom=true
+})
+window.addEventListener('mouseup',e=>{
+  if(!playing||e.sourceCapabilities?.firesTouchEvents)return
+  if(e.button===0)game.input.fire=false
+  if(e.button===2)game.input.zoom=false
 })
 const fingers=new Map()
 function input(e){
@@ -244,8 +263,6 @@ function input(e){
   const target=e.currentTarget
   const mode=target.id
   if(e.pointerType==='mouse'&&target===world){
-    if(e.button===0)game.input.tap=game.input.fire=true
-    if(e.button===2)game.input.zoom=true
     if(!locked){
       if(!pointerFallback)lock()
       mouseX=x;mouseY=y

@@ -142,6 +142,11 @@ class Rubble {
     this.mesh.count=0
     scene.add(this.mesh)
     this.parts=[];this.index=0
+    // A shifted spatial hash limits the number of pair tests during a city-wide collapse.
+    this.buckets=new Int32Array(65536)
+    this.pass=0
+    this.heights=new Float32Array(168*168)
+    this.settled=new Float32Array(168*168)
   }
   spawn(x,y,z,c,vx,vy,vz,s,sy=s,sz=s){
     const j=this.index
@@ -149,15 +154,14 @@ class Rubble {
     const a=this.parts[j]??(this.parts[j]={r:new T.Quaternion(),axis:vec()})
     a.x=x;a.y=y;a.z=z;a.vx=vx;a.vy=vy;a.vz=vz
     a.s=s;a.sy=sy;a.sz=sz
-    a.rest=false;a.age=0;a.ttl=8+random()*14
+    a.rest=false;a.dead=false;a.age=0;a.mass=max(.015,s*sy*sz);a.ttl=8+random()*14
     a.r.identity();a.axis.set(random()-.5,random()-.5,random()-.5).normalize();a.spin=(random()-.5)*17
     this.mesh.setColorAt(j,rgb.setHex(c&0xffffff))
     this.mesh.instanceColor.needsUpdate=true
   }
   scatter(center,c,blast,r,force,initial=null,split=false){
     const dx=center.x-blast.x,dy=center.y-blast.y,dz=center.z-blast.z
-    const d=sqrt(dx*dx+dy*dy+0.01)
-    const l=sqrt(d*d+dz*dz)
+    const l=sqrt(dx*dx+dy*dy+dz*dz+.01)
     const push=force*(1.15-.59*min(l/r,1))*(.62+random()*.72),f=push/l
     const n=split?(c&glass?4:3):1
     for(let i=0;i<n;i++){
@@ -176,14 +180,45 @@ class Rubble {
       a.rest=false;a.vx+=t*x;a.vy+=t*y+abs(t)*2;a.vz+=t*z;a.spin=(random()-.5)*15
     }
   }
+  collide(a,i,offset){
+    const x=floor(a.x+offset),y=floor(a.y+offset),z=floor(a.z+offset)
+    const index=((x*73856093)^(y*19349663)^(z*83492791))&65535
+    const j=this.buckets[index]-1
+    this.buckets[index]=i+1
+    if(j<0)return
+    const b=this.parts[j]
+    const dx=a.x-b.x,dy=a.y-b.y,dz=a.z-b.z
+    const rr=.45*(a.s+b.s),l2=dx*dx+dy*dy+dz*dz
+    if(l2>=rr*rr||l2<.0001)return
+    const d=sqrt(l2),nx=dx/d,ny=dy/d,nz=dz/d
+    const speed=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny+(a.vz-b.vz)*nz
+    const share=b.mass/(a.mass+b.mass)
+    const J=-1.24*min(0,speed)
+    const ja=J*share,jb=J-ja
+    a.vx+=ja*nx;a.vy+=ja*ny;a.vz+=ja*nz
+    b.vx-=jb*nx;b.vy-=jb*ny;b.vz-=jb*nz
+    const overlap=(rr-d)*.75*share
+    a.x+=nx*overlap;a.y+=ny*overlap;a.z+=nz*overlap
+  }
   update(dt,world,well) {
     const mesh=this.mesh
-    let dirty=mesh.count!==this.parts.length
-    mesh.count=this.parts.length
+    if(!this.parts.length)return
+    let dirty=false,live=0
+    this.buckets.fill(0)
+    this.settled.fill(0)
+    this.pass=(this.pass+1)&3
+    const offset=.25*this.pass
     const drag=Math.exp(-.32*dt)
     for(let i=0;i<this.parts.length;i++){
       const a=this.parts[i]
-      if((a.age+=dt)>a.ttl+1)continue
+      if(a.dead)continue
+      if((a.age+=dt)>=a.ttl+1){
+        a.dead=true
+        mesh.setMatrixAt(i,matrix.makeScale(0,0,0))
+        dirty=true
+        continue
+      }
+      live++
       const shrink=min(1,max(0,a.ttl+1-a.age))
       if(well){
         const x=well.x-a.x,y=well.y-a.y,z=well.z-a.z,l=x*x+y*y+z*z
@@ -193,20 +228,36 @@ class Rubble {
           a.vx+=(x+.45*z)*force;a.vz+=(z-.45*x)*force;a.vy+=(y+2)*force
         }
       }
-      if(a.rest&&shrink===1)continue
+      if(a.rest){
+        // Recompute contacts bottom-up as older stones shrink or are scattered.
+        const cell=round(a.x)+84+(round(a.z)+84)*168
+        const base=min(2.35,this.settled[cell])
+        const level=base+.48*a.sy*shrink
+        if(abs(level-a.y)>.002){
+          if(level<a.y-.20){a.rest=false;a.vy=0}
+          else {a.y=level;dirty=true}
+        }else if(shrink===1){this.settled[cell]=base+.96*a.sy;continue}
+        if(a.rest)this.settled[cell]=base+.96*a.sy*shrink
+      }
       dirty=true
       if(!a.rest) {
         const ox=a.x,oy=a.y,oz=a.z
         a.vy-=26*dt
         a.vx*=drag;a.vy*=drag;a.vz*=drag
         a.x+=a.vx*dt;a.y+=a.vy*dt;a.z+=a.vz*dt
-        const floorY=abs(a.x)<83&&abs(a.z)<83?a.sy*.48:-5
+        if(a.s>.38&&a.age>.04)this.collide(a,i,offset)
+        const cell=round(a.x)+84+(round(a.z)+84)*168
+        const terrain=abs(a.x)<83&&abs(a.z)<83?min(2.35,this.heights[cell]):-5
+        const floorY=terrain+a.sy*.48
         if(a.y<floorY){
           a.y=floorY
           if(a.vy<0)a.vy*=-.29
           a.vx*=.66;a.vz*=.66;a.spin*=.6
-          if(floorY<0)a.age=a.ttl+1
-          if(a.vy<1.6&&abs(a.vx)+abs(a.vz)<2){a.rest=true;a.r.identity()}
+          if(floorY<0){a.age=a.ttl+1}
+          else if(a.vy<1.6&&abs(a.vx)+abs(a.vz)<2){
+            a.rest=true;a.r.setFromAxisAngle(up,a.axis.x*3);a.spin=0
+            this.settled[cell]+=a.sy*.96
+          }
         }else if(a.age>.085&&world.solid(a.x,a.y,a.z)){
           if(!world.solid(ox,a.y,a.z)){a.x=ox;a.vx*=-.38}
           else if(!world.solid(a.x,a.y,oz)){a.z=oz;a.vz*=-.38}
@@ -220,9 +271,12 @@ class Rubble {
       matrix.compose(p.set(a.x,a.y,a.z),a.r,size.set(a.s,a.sy,a.sz).multiplyScalar(shrink))
       mesh.setMatrixAt(i,matrix)
     }
+    const swap=this.heights;this.heights=this.settled;this.settled=swap
+    mesh.count=live?this.parts.length:0
+    if(!live)this.index=this.parts.length=0
     if(dirty)mesh.instanceMatrix.needsUpdate=true
   }
-  reset(){this.index=this.parts.length=this.mesh.count=0}
+  reset(){this.index=this.parts.length=this.mesh.count=0;this.heights.fill(0);this.settled.fill(0)}
 }
 
 
@@ -299,7 +353,7 @@ export class City {
   supports(b) {
     stamp++
     const {a,cells,rows}=b
-    let lowest=H,top=0
+    let top=0
     const counts=new Uint16Array(H),sx=new Int32Array(H),sz=new Int32Array(H)
     for(let i=0;i<P;i++)if(a[i]&&seen[i]!==stamp)flood(a,i)
     for(let i of cells)if(a[i]&&seen[i]===stamp){
@@ -317,7 +371,7 @@ export class City {
     }
     let lost=[]
     for(let i of cells)if(a[i]&&(Y(i)>=cut||seen[i]!==stamp)){
-      lost.push(i);lowest=min(lowest,Y(i))
+      lost.push(i)
     }
     if(lost.length){
       const remaining=counts.slice(0,cut).reduce((a,c)=>a+c,0)

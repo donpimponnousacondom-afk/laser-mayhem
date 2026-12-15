@@ -296,8 +296,8 @@ export class Effects {
     const far=Math.max(near,this.offset.subVectors(to,camera.position).dot(dir))
     const angle=1/camera.projectionMatrix.elements[5]
     // The plasma widens in world space but tapers on screen.
-    const r0=near*angle*(.137+.006*Math.cos(time*70))*k
-    const r1=Math.min(1.13+far*angle*.023,far*angle*.067)*k
+    const r0=near*angle*(.164+.008*Math.cos(time*70))*k
+    const r1=Math.min(1.35+far*angle*.031,far*angle*.079)*k
     this.beams.put(from.x,from.y,from.z,r0,to.x,to.y,to.z,r1,0,0,0,-this.power)
     this._flare(from.x,from.y,from.z,r0*2.4,.02,.54,1,.85,0,1.7)
     this._flare(from.x,from.y,from.z,r0*.88,.75,1,1,.88)
