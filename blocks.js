@@ -291,7 +291,8 @@ class Rubble {
 
 
 
-const unit=vec(1,1,1), temporary=new Uint32Array(N)
+const unit=vec(1,1,1), identity=new T.Quaternion(), temporary=new Uint32Array(N)
+const ALL=0xffffffff, SOURCE=0x0002ffff, PULLING=0x0001fffd
 function coords(cells) {
   const arr=new Int32Array(cells.length*3)
   let k=0
@@ -329,6 +330,7 @@ export class City {
     this.towers=lots.map((_,i)=>tower(i,scene,seed))
     this.total=this.towers.reduce((n,b)=>n+b.total,0)
     this.chunks=[]
+    this.held=this.grip=null
     this.broken=0;this.down=0;this.changed=true
     this.focus=vec(8,24,69)
     this.time=0;this.acc=0
@@ -347,9 +349,12 @@ export class City {
     const body=this.world.createRigidBody(desc.setTranslation(position.x,position.y,position.z).setRotation(quaternion))
     // Rapier places voxel centres at +0.5 in all axes. Our Y offset is already built in.
     const collider=R.ColliderDesc.voxels(coords(b.cells),unit).setTranslation(-.5,0,-.5).setFriction(.68).setRestitution(.075)
-    this.world.createCollider(collider.setSensor(b===this.held),body)
+    if(b===this.grip?.source)collider.setCollisionGroups(SOURCE)
+    if(b===this.held&&this.grip.source)collider.setCollisionGroups(PULLING)
+    this.world.createCollider(collider,body)
     b.body=body;body.userData=b
     if(dynamic){
+      if(b===this.held)body.setSoftCcdPrediction(.9)
       body.setLinvel(linear,true);body.setAngvel(angular,true)
       this.sync(b)
     }
@@ -441,7 +446,7 @@ export class City {
       }
     }
     for(let b of this.towers.concat(this.chunks)){
-      if(!b.cells.length||b===except)continue
+      if(!b.cells.length||b===except||(kind==='impact'&&b===this.held))continue
       if(!b.com && (abs(center.x-b.lot[0])>r+11||abs(center.z-b.lot[1])>r+11))continue
       if(b.com&&b.box.distanceToPoint(center)>vertical+1)continue
       const m=b.mesh.matrixWorld,a=b.a
@@ -506,7 +511,7 @@ export class City {
     return b
   }
   removeChunk(b){
-    if(this.held===b)this.held=null
+    if(this.held===b)this.release()
     this.chunks.splice(this.chunks.indexOf(b),1)
     this.world.removeRigidBody(b.body);b.body=null
     this.scene.remove(b.mesh);b.mesh.geometry.dispose()
@@ -591,11 +596,15 @@ export class City {
   }
   pickUp(b){
     this.held=b
-    // A cutout must be free to leave the shell even on a grazing grab.
-    b.body.collider(0).setSensor(true)
+    // The tether travels at most .9 cells per tick. Use speculative contacts
+    // over that span. Rapier hard CCD can trap on recycled voxel colliders.
+    b.body.setSoftCcdPrediction(.9)
+    b.thrown=false
+    this.grip={cool:0,at:null,goal:null,speed:0,source:null}
     b.body.wakeUp()
   }
   grab(origin,direction){
+    if(this.held)return false
     const d=this.trace(origin,direction,94),b=this.target
     if(!b)return false
     if(b.com)this.pickUp(b)
@@ -609,6 +618,14 @@ export class City {
       }
       b.dirty=b.changed=true;b.hit=hit
       this.changed=true
+      if(this.held){
+        // A fresh cut shares dozens of faces with its socket. Ignore only
+        // that tower while drawing the cut outward, never on a re-grab.
+        const g=this.grip
+        g.source=b;g.pullTime=.15
+        g.exit=this.held.com.clone().addScaledVector(direction,-6)
+        this.held.body.collider(0).setCollisionGroups(PULLING)
+      }
     }
     if(this.held){
       this.holdDistance=8+this.held.bounds.getSize(p).length()*.53
@@ -616,9 +633,17 @@ export class City {
     }
     return !!this.held
   }
+  finishPull(){
+    const g=this.grip
+    if(!g.source)return
+    g.source.body?.collider(0).setCollisionGroups(ALL)
+    this.held.body.collider(0).setCollisionGroups(ALL)
+    g.source=null
+  }
   release(direction){
     if(!this.held)return
-    this.held.body.collider(0).setSensor(false)
+    this.finishPull()
+    this.held.body.setSoftCcdPrediction(0)
     if(direction){
       const b=this.held
       b.body.setLinvel(direction.clone().multiplyScalar(59).addScaledVector(up,6),true)
@@ -626,13 +651,75 @@ export class City {
       b.thrown=true;b.lastImpact=-10
     }
     this.held=null
+    this.grip=null
+  }
+  driveGrip(b,dt){
+    // A short spring gives a fast reversal some weight. The solver gets the
+    // last word on where the chunk can go, including on the ground.
+    const g=this.grip
+    g.cool-=dt
+    if(g.source&&((g.pullTime-=dt)<=0||g.exit.distanceToSquared(b.com)<.55))this.finishPull()
+    const desired=q.subVectors(this.holdGoal,b.com).multiplyScalar(10).clampLength(0,54)
+    if(g.source)desired.subVectors(g.exit,b.com).setLength(54)
+    const drive=p.copy(b.vel).lerp(desired,.4).clampLength(0,54)
+    // The solver can slow the swing a tick before its surfaces meet.
+    g.speed=max(g.speed*.82,drive.length())
+    b.body.setLinvel(drive,true)
+    const spin=q.copy(b.body.angvel()).multiplyScalar(.7).clampLength(0,1.8)
+    if(!g.source)spin.y+=.105
+    b.body.setAngvel(spin,true)
+  }
+  // Use the contact on the actual rotated voxels. Prefer walls over terrain
+  // when a section is dragging on the ground as it hits a building.
+  contact(b,allowFloor){
+    const col=b.body.collider(0)
+    let at=null,wall=null,nearest=Infinity
+    this.world.contactPairsWith(col,other=>{
+      const target=other.parent()?.userData
+      if(!target&&(!allowFloor||wall))return
+      if(target===this.held||(b===this.held&&target===this.grip.source))return
+      this.world.contactPair(col,other,m=>{
+        for(let i=0;i<m.numSolverContacts();i++){
+          const d=m.solverContactDist(i)
+          if(d>.04||(d>=nearest&&(wall||!target)))continue
+          nearest=d
+          wall=target
+          at=vec().copy(m.solverContactPoint(i))
+        }
+      })
+    })
+    return at?{at,wall}:null
+  }
+  swing(b){
+    const g=this.grip
+    if(g.cool>0||g.speed<5)return
+    // Pressure alone cannot keep grinding a stationary hole. A swing or a
+    // fresh pull on a wedged piece can start the next hit.
+    if(g.at&&g.at.distanceToSquared(b.com)<1&&g.goal.distanceToSquared(this.holdGoal)<1)return
+    let at=this.contact(b,false)?.at
+    const col=b.body.collider(0)
+    // Street props use instanced meshes. Their bounds find candidates, but
+    // only a contact with an occupied voxel of the held piece counts.
+    if(!at)this.island.propContact?.(b.box,part=>{
+      const shape=new R.Cuboid(part.w*.5,part.h*.5,part.d*.5)
+      if(!col.intersectsShape(shape,part,identity))return false
+      at=vec().copy(col.projectPoint(part,true)?.point||part)
+      for(const [axis,len] of [['x',part.w],['y',part.h],['z',part.d]])
+        at[axis]=max(part[axis]-len*.5,min(at[axis],part[axis]+len*.5))
+      return true
+    })
+    if(!at)return
+    const speed=g.speed,count=b.cells.length
+    const radius=min(6,.9+Math.cbrt(count)*.27+speed*.048)
+    g.cool=.1;g.at=b.com.clone();g.goal=this.holdGoal.clone();g.speed=0
+    if(this.blast(at,radius,6+speed*.28,'impact',null,b))
+      this.report('crash',at,radius*1.12,count)
   }
   physics(dt,well){
     const active=[]
     for(const b of this.chunks){
       if(b===this.held&&this.holdGoal){
-        b.body.setLinvel(q.subVectors(this.holdGoal,b.com).multiplyScalar(8).clampLength(0,55),true)
-        b.body.setAngvel(vec(0,.35,0),true)
+        this.driveGrip(b,dt)
       }else if(well&&well.distanceToSquared(b.com)<1024){
         b.body.setLinvel(b.vel.addScaledVector(q.subVectors(well,b.com).normalize(),dt*62),true)
       }
@@ -661,27 +748,25 @@ export class City {
         this.removeChunk(b)
         continue
       }
-      if(old.distanceTo(b.vel)>5.5 && b.age>.13 && this.time-b.lastImpact>.65 && b!==this.held){
-        const strength=old.distanceTo(b.vel)
-        let at,wall
-        const col=b.body.collider(0)
-        this.world.contactPairsWith(col,other=>{
-          if(wall)return
-          this.world.contactPair(col,other,m=>{
-            if(m.numSolverContacts()){
-              at=vec().copy(m.solverContactPoint(0))
-              wall=other.parent()?.userData
-            }
-          })
-        })
-        if(at){b.lastImpact=this.time;impacts.push({b,at,wall,strength})}
-      }
+      if(b===this.held)continue
+      const change=old.distanceTo(b.vel)
+      const collision=change>5.5&&b.age>.13&&this.time-b.lastImpact>.65
+      // On a glancing throw the velocity change can lag the contact by a tick.
+      // Capture the first wall touch while the thrown piece is moving fast.
+      const thrown=b.thrown&&old.lengthSq()>64
+      if(!collision&&!thrown)continue
+      const hit=this.contact(b,collision)
+      if(!hit)continue
+      b.lastImpact=this.time
+      const strength=thrown&&hit.wall?max(change,old.length()):change
+      impacts.push({b,...hit,strength})
     }
+    if(this.held)this.swing(this.held)
     for(const {b,at,wall,strength} of impacts){
       if(b.dirty||!b.body)continue
       const count=b.cells.length
       if(count>=25)this.report('crash',at,min(8,1+Math.cbrt(count)*.45),count)
-      if(wall&&strength>8&&count>20){
+      if(wall&&strength>8&&(count>20||b.thrown)){
         this.blast(at,min(6,(b.thrown?4:1.4)+Math.cbrt(count)*.19),8,'impact',null,b)
       }
       if(strength>10&&count>460&&b.fractures<2)this.fracture(b)

@@ -3,6 +3,10 @@ import './expansion.css'
 const $=id=>document.getElementById(id)
 const text=(el,v)=>{if(el.textContent!==v)el.textContent=v}
 const notes=[
+  ['2.1.1','Wrecking ball',[
+    'The grav glove keeps chunks solid while you hold them. Swing one into a building, drag it through street furniture or use it to crush another chunk.',
+    'Bigger pieces and faster swings hit harder. Keep holding to take another swing, then release to throw.'
+  ]],
   ['2.1.0','Orbital Strike',[
     'UFOs descend during thunderstorms. Chain 1,200 blocks to bring them in early. Shoot down the entire fleet for one orbital strike.',
     'Raise the wrist terminal with Q or tap Orbital. Aim at a district and fire to follow a tungsten bolt from space. Press Q again to cancel targeting.',

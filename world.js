@@ -384,7 +384,7 @@ export class Game {
       }
       if(city.held){
         if(fire){
-          city.holdGoal=camera.position.clone().addScaledVector(forward,city.holdDistance)
+          city.holdGoal.copy(camera.position).addScaledVector(forward,city.holdDistance)
           this.ord.tether(this.muzzle(),city.held.com,this.time)
         }else{
           city.release(forward);this.sound.event('throw')

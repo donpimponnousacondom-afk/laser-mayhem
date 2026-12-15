@@ -1,4 +1,4 @@
-# Laser Mayhem v2.1.0
+# Laser Mayhem v2.1.1
 
 [Play Laser Mayhem](https://laser-mayhem.vercel.app/)
 
@@ -50,7 +50,7 @@ The seed and coordinates determine the buildings and scenery. Friends each get t
 
 ## Earn, unlock and travel
 
-Start at $1 per destroyed block. Broken scenery also pays out. Bringing a building down earns a $250 bonus once per rebuild. Spend cash on a spinning saw that cuts a thin plane, a falling meteor or a gravity glove. Hold fire with the glove to pull a wall or a fallen section toward you, then release to throw it.
+Start at $1 per destroyed block. Broken scenery also pays out. Bringing a building down earns a $250 bonus once per rebuild. Spend cash on a spinning saw that cuts a thin plane, a falling meteor or a gravity glove. Hold fire with the glove to pull out a wall or pick up a fallen section. Keep holding and swing it through buildings, other chunks and street furniture. Heavier, faster swings knock out more blocks. Release to throw it.
 
 Increase running and flight speeds, cut cooldowns or raise your earnings. The jetpack adds turbo flight and vertical thrust. The boots lower gravity and rebound on hard landings. Tap either purchase again to turn it off or back on for free.
 
@@ -84,7 +84,7 @@ For the static production build, run `npm run build` and serve `dist/`. Use `npm
 
 ## Verification
 
-`npm test` checks the map, structural connectivity, impact fractures, rotated ray hits, recutting and throwing fallen sections, total demolition, rebuilding, bird encounters, purchases, movement upgrades, local saves, seeded layouts, island restoration, UFO encounters, strike rewards and release metadata.
+`npm test` checks the map, structural connectivity, impact fractures, rotated ray hits, recutting, swinging and throwing fallen sections, total demolition, rebuilding, bird encounters, purchases, movement upgrades, local saves, seeded layouts, island restoration, UFO encounters, strike rewards and release metadata.
 
 ## Releasing an update
 

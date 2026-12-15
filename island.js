@@ -1069,6 +1069,22 @@ export function makeIsland(scene, islandSeed=0, palette=0) {
     }
     flush();
   }
+  // A swinging chunk can span several bins. Test each prop once, in the
+  // first bin shared with the chunk, without marking or copying scenery.
+  function propContact({min:lo,max:hi},touches) {
+    if(lo.y>ceiling || hi.y<-.1) return null;
+    const x0=bin(lo.x), x1=bin(hi.x), z0=bin(lo.z), z1=bin(hi.z);
+    for(let i=x0;i<=x1;i++) for(let j=z0;j<=z1;j++) for(const o of bins[i+j*34]) {
+      if(o.dead || hi.x<o.x0 || lo.x>o.x1 || hi.z<o.z0 || lo.z>o.z1 || hi.y<o.y0 || lo.y>o.y1) continue;
+      if((i>x0 && bin(o.x0)<i) || (j>z0 && bin(o.z0)<j)) continue;
+      for(const b of o.parts) {
+        if(hi.x<b.x-b.w*.5 || lo.x>b.x+b.w*.5 || hi.z<b.z-b.d*.5 || lo.z>b.z+b.d*.5 ||
+           hi.y<b.y-b.h*.5 || lo.y>b.y+b.h*.5) continue;
+        if(touches(b)) return b;
+      }
+    }
+    return null;
+  }
   function damage(x,y,z,r){
     const hits=[];
     if(y-r>ceiling || y+r<-.1) return hits;
@@ -1272,5 +1288,5 @@ export function makeIsland(scene, islandSeed=0, palette=0) {
     birds.instanceMatrix.needsUpdate=!!wingPart;
   }
   update(0,0);
-  return {update,heightAt,damage,blocked,raycast,reset,snapshot,restore};
+  return {update,heightAt,damage,propContact,blocked,raycast,reset,snapshot,restore};
 }

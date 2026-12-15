@@ -1,7 +1,7 @@
 export const upgrades=[
   {id:'saw',name:'Buzzsaw',icon:'saw',color:'#bcfb45',cost:[650],tip:'Send a spinning disc straight through a floor.',tool:3},
   {id:'meteor',name:'Meteor',icon:'meteor',color:'#ff9664',cost:[3800],tip:'Call down a space rock on your crosshair.',tool:4},
-  {id:'glove',name:'Grav glove',icon:'glove',color:'#51ffc4',cost:[6500],tip:'Hold to tear out a chunk. Release to throw it.',tool:5},
+  {id:'glove',name:'Grav glove',icon:'glove',color:'#51ffc4',cost:[6500],tip:'Hold to grab. Swing to smash. Release to throw.',tool:5},
   {id:'speed',name:'Overdrive',icon:'speed',color:'#69dfff',cost:[400,2400,8400],tip:'Run 25% faster and boost flight speed per level.'},
   {id:'boots',name:'Anti-grav boots',icon:'boots',color:'#f9a0ff',cost:[1700],tip:'Jump higher and bounce off hard landings.',toggle:true},
   {id:'jet',name:'Jetpack',icon:'jet',color:'#ffbe59',cost:[4200],tip:'Hold jump to rocket up. Fly at turbo speed.',toggle:true},
