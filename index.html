@@ -29,16 +29,27 @@
 <symbol id="restart" viewBox="0 0 24 24"><path d="M3 4V10H9M3 10A9 9 0 1 1 5 18"/></symbol>
 <symbol id="up" viewBox="0 0 24 24"><path d="M4 13L12 5 20 13M12 5V21"/></symbol>
 <symbol id="cross" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 1V6M12 18V23M1 12H6M18 12H23"/></symbol>
+<symbol id="saw" viewBox="0 0 24 24"><path d="M4 13L1 10 7 8 6 3 12 5 15 1 17 7 22 6 20 12 23 15 17 17 18 22 12 20 9 23 7 17 2 18Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+<symbol id="meteor" viewBox="0 0 24 24"><path d="M4 10L18 2 15 8 23 5 15 19"/><circle cx="9" cy="15" r="7"/><path d="M6 17L9 14M12 16H12.1"/></symbol>
+<symbol id="glove" viewBox="0 0 24 24"><path d="M8 21L2 13Q1 8 5 11L7 13V5Q8 2 10 5V10 3Q12 0 14 3V10 5Q16 2 18 5V11 8Q21 5 21 9V16L18 21ZM12 14H16L14 17Z"/></symbol>
+<symbol id="speed" viewBox="0 0 24 24"><path d="M9 5L16 12 9 19M16 5L23 12 16 19M1 8H6M1 12H9M1 16H6"/></symbol>
+<symbol id="boots" viewBox="0 0 24 24"><path d="M3 4H12V9L21 13V16H3ZM3 20H21M5 8H8M5 12H8M16 8L19 5 22 8M19 5V10"/></symbol>
+<symbol id="jet" viewBox="0 0 24 24"><path d="M2 14V6L6 2 10 6V14ZM14 14V6L18 2 22 6V14ZM11 8H13M4 18L6 22 8 18M16 18L18 22 20 18"/></symbol>
+<symbol id="rapid" viewBox="0 0 24 24"><path d="M3 6H14M3 12H11M3 18H9M18 3L12 13H17L14 21 23 10H18L21 3Z"/></symbol>
+<symbol id="cash" viewBox="0 0 24 24"><path d="M2 5H22V18H2ZM6 9V10M18 13V14"/><circle cx="12" cy="11.5" r="3.3"/></symbol>
+<symbol id="mapIcon" viewBox="0 0 24 24"><path d="M2 5L9 2 16 5 22 2V19L16 22 9 19 2 22ZM9 2V19M16 5V22"/></symbol>
 </defs>
 </svg>
 <canvas id="world" tabindex="-1" aria-label="Laser Mayhem game"></canvas>
 <section id="home">
   <div id="art"></div>
+  <div id="version">v2.0.0</div>
   <div class="menu">
     <h1><img src="/logo.svg" alt="Laser Mayhem" draggable="false"></h1>
     <div class="actions">
       <button class="primary" id="start"><span><svg><use href="#play"/></svg>Play</span></button>
-      <div class="row"><button id="controls"><span><svg><use href="#pad"/></svg>Controls</span></button>
+      <div class="row"><button id="homeShop"><span><svg><use href="#cash"/></svg>Shop</span></button>
+      <button id="controls"><span><svg><use href="#pad"/></svg>Controls</span></button>
       <button id="settings"><span><svg><use href="#gear"/></svg>Settings</span></button></div>
     </div>
     <p id="status" role="status"></p>
@@ -49,10 +60,14 @@
  <button id="fullscreen" class="square" aria-label="Fullscreen" title="Fullscreen"><svg><use href="#full"/></svg></button>
 </div>
 <section id="hud" hidden>
- <div id="impact"></div>
+ <div id="impact"></div><div id="peck"></div>
  <div id="stats">
   <div><svg><use href="#cube"/></svg><strong id="score">0</strong><small>Blocks</small></div>
-  <div><svg><use href="#city"/></svg><strong id="count">0</strong><small>/ 15</small></div>
+  <div><svg><use href="#city"/></svg><strong id="count">0</strong><small id="cityTotal"></small></div>
+ </div>
+ <div id="shortcuts">
+   <button id="shop" title="Upgrade shop (B)" aria-label="Upgrade shop"><kbd>B</kbd><svg><use href="#cash"/></svg><strong id="wallet">$0</strong><span>Shop</span></button>
+   <button id="map" title="City map (Tab)" aria-label="City map"><kbd>Tab</kbd><svg><use href="#mapIcon"/></svg><span>Map</span></button>
  </div>
  <div id="mult"><span></span></div>
  <div id="state"></div>
@@ -63,6 +78,9 @@
    <button data-tool="0" class="active"><kbd>1</kbd><svg><use href="#bolt"/></svg><span>Laser</span></button>
    <button data-tool="1"><kbd>2</kbd><svg><use href="#rocket"/></svg><span>RPG</span></button>
    <button data-tool="2"><kbd>3</kbd><svg><use href="#well"/></svg><span>Black hole</span></button>
+   <button data-tool="3" hidden><kbd>4</kbd><svg><use href="#saw"/></svg><span>Buzzsaw</span></button>
+   <button data-tool="4" hidden><kbd>5</kbd><svg><use href="#meteor"/></svg><span>Meteor</span></button>
+   <button data-tool="5" hidden><kbd>6</kbd><svg><use href="#glove"/></svg><span>Grav glove</span></button>
  </div>
  <button id="special" disabled><div></div><kbd>X</kbd><span>Mayhem</span><strong>0%</strong></button>
  <div id="hints"><kbd>F</kbd> Fly <kbd>T</kbd> Slow-mo <kbd>R</kbd> Rebuild <kbd>Esc</kbd> Pause</div>
@@ -81,14 +99,23 @@
    <button id="resume" class="primary"><span><svg><use href="#play"/></svg>Resume</span></button>
    <button id="rebuild"><span><svg><use href="#restart"/></svg>Rebuild city</span></button>
    <button id="time">Slow motion<span id="slowState">Off</span></button>
+   <button id="openShop"><span><svg><use href="#cash"/></svg>Shop</span></button>
+   <button id="openMap"><span><svg><use href="#mapIcon"/></svg>City map</span></button>
    <button id="openControls">Controls</button><button id="openSettings">Settings</button>
    <button id="quit">Main menu</button>
  </div>
+ <div id="shopMenu">
+   <div id="balance"><svg><use href="#cash"/></svg><strong></strong><span></span></div>
+   <div id="upgrades"></div>
+   <p id="shopNote">Break blocks for cash. Keep your upgrades when you rebuild.</p>
+ </div>
+ <div id="mapMenu"></div>
  <div id="controlsMenu">
    <div id="keys">
     <p>Move / sprint <span><kbd>WASD</kbd> <kbd>Shift</kbd></span></p>
     <p>Look / fire / zoom <span><kbd>Mouse</kbd> <kbd>Left</kbd> <kbd>Right</kbd></span></p>
-    <p>Switch tool <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> or <kbd>Wheel</kbd></span></p>
+    <p>Switch tool <span><kbd>1–6</kbd> or <kbd>Wheel</kbd></span></p>
+    <p>Upgrade shop / city map <span><kbd>B</kbd> <kbd>Tab</kbd></span></p>
     <p>Jump / hold to boost <kbd>Space</kbd></p>
     <p>Toggle flight / descend <span><kbd>F</kbd> <kbd>C</kbd></span></p>
     <p>Slow motion / mayhem <span><kbd>T</kbd> <kbd>X</kbd></span></p>
@@ -97,7 +124,7 @@
    <div id="touchHelp">
     <p>Drag the left stick to move. Swipe on the right to aim or hold the crosshair button to fire while aiming.</p>
     <p>Tap the tools to switch. Hold the arrow to boost. Tap Fly to hover, then look up or down as you move.</p>
-    <p>Use the pause menu for slow motion or a fresh city.</p>
+    <p>Tap your cash for upgrades or the map to travel. Pause for slow motion or a fresh city.</p>
    </div>
    <p class="note">Sweep the laser across a floor to cut a tower in half. Break 2,500 blocks to unleash Mayhem.</p>
  </div>
@@ -107,6 +134,7 @@
     <label>Graphics <select id="quality"><option value="auto">Auto</option><option value="high">High</option><option value="low">Performance</option></select></label>
     <label>Camera shake <input type="checkbox" id="shake"></label>
     <label>Invert vertical look <input type="checkbox" id="invert"></label>
+    <label><span>Angry gulls<small>Disturb a nest and the flock fights back.</small></span><input type="checkbox" id="birds"></label>
     <button class="textLink" id="credits">Sound credits</button>
  </div>
  <div id="creditsMenu"></div>

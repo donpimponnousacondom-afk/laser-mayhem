@@ -1,0 +1,26 @@
+export const HALF=299
+export const districts=[
+  {name:'Crown City',color:'#55dcff',x:8,z:69},
+  {name:'High Pines',color:'#92e361',x:-144,z:-144},
+  {name:'Ironworks',color:'#ff9754',x:216,z:36},
+  {name:'Sunset Beach',color:'#ffc74d',x:36,z:252},
+  {name:'Old Town',color:'#ff819d',x:-216,z:72},
+  {name:'Starport',color:'#c892ff',x:108,z:-216}
+]
+export function districtAt(x,z){
+  if(z < -108) return x < 0 ? 1 : 5
+  if(z > 144)return 3
+  if(x < -108)return 4
+  if(x > 108)return 2
+  return 0
+}
+export const lots=[[18,18],[-18,18],[-18,54],[-54,54],[54,54],[-54,18],[54,18],[-54,-18],[-18,-18],[18,-18],[54,-18],[-54,-54],[-18,-54],[18,-54],[54,-54]]
+export const parks=[]
+for(let j=0;j<16;j++)for(let i=0;i<16;i++){
+  const x=i*36-270,z=j*36-270
+  if(Math.abs(x)<72&&Math.abs(z)<72)continue
+  const park=(i*17+j*31+i*j*11+23)%19<3
+  const landing=districts.some(d=>d.x+18===x&&d.z-18===z)
+  ;(park&&!landing?parks:lots).push([x,z])
+}
+

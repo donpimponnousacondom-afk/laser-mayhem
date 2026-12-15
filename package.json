@@ -1,10 +1,23 @@
 {
-  "name":"laser-mayhem",
-  "version":"1.0.0",
-  "private":true,
-  "description":"A free-roaming voxel destruction sandbox on a tiny tropical island.",
-  "type":"module",
-  "scripts":{"dev":"vite","build":"vite build","preview":"vite preview","test":"node --test tests/*.test.js"},
-  "dependencies":{"@fontsource/anton":"5.3.1","@fontsource/barlow":"5.3.1","@fontsource/barlow-condensed":"5.3.1","three":"0.180.0"},
-  "devDependencies":{"vite":"7.2.2"}
+  "name": "laser-mayhem",
+  "version": "2.0.0",
+  "private": true,
+  "description": "A free-roaming voxel destruction sandbox across six districts with persistent structural debris.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.18.0",
+    "@fontsource/anton": "5.3.1",
+    "@fontsource/barlow": "5.3.1",
+    "@fontsource/barlow-condensed": "5.3.1",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "vite": "7.2.2"
+  }
 }

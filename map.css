@@ -1,0 +1,76 @@
+#dialog[data-panel=map]{
+  --unit:min(94vw,128dvh,870px);
+  width:var(--unit);max-height:95dvh;padding:2.05em 2.15em 2.1em;
+  font-size:clamp(12px,calc(var(--unit) * .019),17px);
+}
+#dialog[data-panel=map] #heading{margin-bottom:.55em;line-height:1.04}
+#dialog[data-panel=map] #close{right:1.95em;top:1.59em}
+#mapMenu{display:grid;grid-template-columns:1.43fr 1fr;gap:1.55em}
+.map-pane{display:flex;flex-direction:column;justify-content:center;min-width:0}
+svg.map-plan{
+  width:100%;height:auto;display:block;stroke:none;overflow:hidden;
+  border:solid 2px #071734;box-shadow:0 2px #2b5081,inset 0 2px 6px #051c37;
+  border-radius:.84em;background:linear-gradient(153deg,#195487,#083560);
+}
+.map-region{cursor:pointer}
+.map-region text{font:800 21px var(--face);letter-spacing:.55px}
+.map-shade{fill-opacity:.07;stroke-opacity:.55;transition:fill-opacity .13s}
+.map-region.map-highlight .map-shade{fill-opacity:.32;stroke-opacity:1;stroke-width:4}
+.map-region.map-highlight text{fill:currentColor}
+@keyframes radar{from{transform:scale(.7);opacity:1}to{transform:scale(1.48);opacity:0}}
+@media(prefers-reduced-motion:no-preference){.map-pulse{animation:radar 1.65s ease-out infinite}}
+.map-key,.map-label{display:flex;align-items:center;justify-content:space-between;font:800 1em var(--face);text-transform:uppercase;letter-spacing:.04em}
+.map-key{margin:.8em .48em 0;gap:.45em;color:#d9ecff}
+.map-key span{display:inline-flex;align-items:center;gap:.35em}
+.map-key svg{width:1em;height:1em;stroke:#d9ecff}
+.map-key i{display:inline-block;width:.74em;height:.74em;border-radius:.12em;background:var(--cyan)}
+.map-key i.map-cut{background:linear-gradient(135deg,var(--cyan) 41%,transparent 42% 58%,var(--cyan) 59%)}
+.map-travel{display:grid;grid-template-rows:auto repeat(6,1fr);gap:.68em;min-width:0}
+.map-label{padding:0 .2em .22em;align-items:baseline;color:#b5cbe8}
+.map-label strong{font-size:1.3em;color:white;letter-spacing:.06em}
+button.map-destination{
+  padding:.29em .73em .32em;justify-content:flex-start;gap:.7em;border-left:solid .3em var(--region);border-radius:.46em;
+  font-size:1.15em;box-shadow:inset 0 2px #ffffff28,0 .15em #04142f;
+}
+button.map-destination svg:first-child{width:1.55em;height:1.55em;color:var(--region);stroke-width:1.9;stroke-linejoin:round}
+button.map-destination span{display:grid;justify-items:start;gap:.15em}
+button.map-destination b{font:800 1.14em/1 var(--face);letter-spacing:.015em}
+button.map-destination small{color:#bed3ec;font:600 .72em/1.1 Barlow,sans-serif;letter-spacing:0;text-transform:none}
+.map-destination svg:last-child{margin-left:auto;color:var(--region)}
+button.map-destination.map-highlight{border-color:var(--region)}
+@media(max-aspect-ratio:1/1),(max-width:540px) and (min-height:500px){
+  #dialog[data-panel=map]{--unit:min(94vw,54dvh,470px);padding:1.4em;font-size:clamp(12px,calc(var(--unit)*.035),16px)}
+  #dialog[data-panel=map] #close{top:1em;right:1.2em}
+  #mapMenu{grid-template-columns:1fr;gap:1.1em}
+  .map-travel{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto repeat(3,1fr);gap:.6em}
+  .map-label{grid-column:span 2}
+  .map-key{margin:.55em .1em 0}
+  button.map-destination{font-size:1em;gap:.56em;padding:.57em .52em}
+  button.map-destination svg:last-child{display:none}
+}
+@media(min-aspect-ratio:1/1) and (max-height:520px){
+  #dialog[data-panel=map]{--unit:min(96vw,170dvh,800px);padding:1.18em 1.38em;font-size:clamp(11px,min(3.55dvh,2.12vw),16px)}
+  #dialog[data-panel=map] #heading{margin-bottom:.5em;font-size:1.9em}
+  #dialog[data-panel=map] #close{top:.72em;right:1.2em;font-size:1em}
+  #mapMenu{grid-template-columns:min(62dvh,40%) 1fr;gap:1.1em}
+  .map-key{font-size:.89em;margin:.56em .1em 0}
+  .map-travel{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto repeat(3,1fr);gap:.58em}
+  .map-label{grid-column:span 2}
+  button.map-destination{font-size:1.05em;gap:.5em;padding:.5em}
+  button.map-destination svg:last-child{display:none}
+}
+@media(max-width:700px),(max-height:520px){
+  .map-region text{font-size:23px}
+  button.map-destination small{font-size:.81em}
+}
+@media(min-aspect-ratio:1/1) and (max-width:540px){
+  #mapMenu{grid-template-columns:45% 1fr}
+  .map-label{grid-column:auto}
+  .map-travel{grid-template-columns:1fr;grid-template-rows:auto repeat(6,1fr)}
+  button.map-destination{font-size:1em;padding:.35em}
+  button.map-destination span{display:flex;flex:1;justify-content:space-between}
+  button.map-destination svg:first-child{width:1.28em;height:1.28em}
+}
+@media(max-aspect-ratio:1/1) and (max-height:570px){
+  #dialog[data-panel=map]{font-size:11px}
+}

@@ -2,14 +2,14 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
-// The three arcade tools live in their own camera. Each rigid part is a
+// The arcade tools live in their own camera. Each rigid part is a
 // single batch including the fasteners, panel edges and luminous sections.
 const PI = Math.PI, TAU = 2 * PI, { sin, cos } = Math;
 const black = 0x101324, rubber = 0x151d2b, casing = 0x2a364c, steel = 0x667790,
   rim = 0xacbdd1, ceramic = 0xe9f3fa, gold = 0xff970f,
   amber = 0xffbf22, red = 0xf0381b, grape = 0x6034a6;
-const colors = [0x00c5ff, 0xff5210, 0xa025ff];
-const bright = [0x74ffff, 0xffd340, 0xff79ff];
+const colors = [0x00c5ff, 0xff5210, 0xa025ff, 0x95ff13, 0xff3a22, 0x00ffc1];
+const bright = [0x74ffff, 0xffd340, 0xff79ff, 0xe7ff53, 0xffbd30, 0x82ffec];
 const iter = (n, fn) => { for (let i=0; i<n; i++) fn(TAU*i/n, i); };
 
 // Painted panels and blue-sky reflections, evaluated in camera space. The
@@ -66,7 +66,14 @@ function enamel(i) {
         col += (.028*grain-.014) * smoothstep(.2,1.,metal);
         col += vec3(.04,.06,.12)*metal*smoothstep(.21,.41,abs(r.z))*(1.-abs(n.z));
         col += (1.-smoothstep(.0,.36,abs(loc.z-hot))) * tint * (.10+.35*boost);
-        if (metal < -29.) {
+        if (metal < -39.) {
+          float glint=pow(max(0.,dot(r,normalize(vec3(-.25,.84,-.38)))),5.);
+          float flare=.5+.5*sin(clock*2.9+1.35*loc.x+loc.y*6.);
+          float vein=abs(sin(loc.y*8.+loc.x*2.5+sin(loc.z*11.+clock)*.8));
+          col=mix(vec3(.82,.042,.105),vec3(1.,.51,.068),.18+.75*key);
+          col+=vec3(.44,.63,.24)*(.25*flare+edge*.65+glint+boost*.34);
+          col+=vec3(.41,.44,.28)*(1.-smoothstep(.0,.091,vein));
+        } else if (metal < -29.) {
           vec3 q = loc-vec3(0.,0.,.702);
           float spiral = 7.*atan(q.y,q.x)-clock*4.+q.z*30.;
           float haze = .46 + .48*sin(spiral+sin(3.*spiral+.7*clock));
@@ -253,6 +260,9 @@ class Tool {
     if(index===0) this.laser();
     if(index===1) this.rocket();
     if(index===2) this.gravity();
+    if(index===3) this.saw();
+    if(index===4) this.meteor();
+    if(index===5) this.glove();
     this.body.band(4.21,5.97,.587,rubber,.017);
     this.body.finish();
     this.spin = this.rotor.finish();
@@ -266,6 +276,7 @@ class Tool {
     s.scale.setScalar(size);
     this.group.add(s);
     this.flares.push({s,size,intensity});
+    return s;
   }
   // Chamfered telemetry module with inset luminous status bars.
   meter(a,z,r) {
@@ -492,6 +503,207 @@ class Tool {
     });
     this.halo(1,.583,2.135,.49,.33);
   }
+  saw() {
+    // Suspended lime rotor, with a different tooth colour on each face.
+    const b=this.body, s=this.rotor, lime=0x9fe800;
+    const disc=new T.Shape();
+    const arc=(a,r)=>disc.lineTo(cos(a)*r,sin(a)*r);
+    disc.moveTo(.684,0);
+    iter(15,a=>{
+      arc(a+.019,.705); arc(a+.04,.904);
+      arc(a+.248,.78); arc(a+.333,.695);
+    });
+    disc.closePath();
+    const plate=(d,bevel,c,shine) => {
+      const g=new T.ExtrudeGeometry(disc,{depth:d,bevelEnabled:true,bevelSegments:1,
+        bevelSize:bevel,bevelThickness:bevel});
+      s.put(g.translate(0,0,-.5*d),c,shine);
+    };
+    plate(.033,.016,this.hot,-1.03);
+    plate(.091,.001,rim,1);
+    s.band(.04,.071,.694,this.color,.01,0,-1.14,45);
+    s.band(.07,.096,.621,casing,.013,0,.79,45);
+    s.band(.09,.113,.491,rubber,.006);
+    s.band(.11,.125,.402,this.hot,.008,0,-1.16);
+    s.band(.12,.174,.322,steel,.025,0,.82,10);
+    s.band(.161,.195,.221,lime,.013,0,.22,10);
+    s.band(.19,.212,.133,black,.012,0,.28,6);
+    iter(12,(a,i)=>{
+      s.panel(a,.548,.096,.043,.125,.023, i%3 ? black : this.hot,.006,0,0, i%3 ? .15 : -1.02);
+      if(i%2===0)s.panel(a,.277,.17,.038,.057,.014,black,0);
+    });
+    this.rimGlow=this.halo(0,0,0,.735,.44);
+    this.coreGlow=this.halo(0,0,0,.806,.37);
+    // Flat feed bed and twin rails leave the spinning face exposed.
+    b.panel(0,-.231,1.577,1.16,.19,1.905,rubber,.064);
+    b.panel(0,-.16,1.429,1.033,.136,1.837,steel,.033);
+    for(const side of [-1,1]) {
+      b.panel(0,-.193,1.53,.174,.22,1.66,lime,.039,side*.56);
+      b.panel(0,-.097,1.634,.128,.077,1.36,black,.016,side*.573);
+      b.panel(0,-.062,1.635,.063,.023,1.24,this.hot,.005,side*.573,0,-1);
+      b.panel(0,.003,2.14,.268,.333,1.074,casing,.04,side*.55);
+      b.panel(0,.145,2.143,.223,.126,.953,lime,.026,side*.55);
+      for(let i=0;i<5;i++)b.panel(0,.207,1.875+i*.111,.164,.015,.05,rubber,.005,side*.55);
+      b.lug(0,.206,2.48,.039,side*.55);
+    }
+    b.panel(0,-.04,2.95,1.154,.827,1.79,black,.093);
+    b.panel(0,.168,2.784,1.039,.468,1.27,casing,.079);
+    b.panel(0,.411,2.793,.855,.155,1.19,lime,.056);
+    b.panel(0,.481,2.761,.649,.064,.888,rubber,.024);
+    b.panel(0,.509,2.779,.52,.028,.75,black,.008);
+    // Three bright arrows point down the track.
+    for(let i=0;i<3;i++) for(const side of [-1,1]) {
+      const chevron=bevelPanel(.259,.027,.114,.012)
+        .rotateY(-side*.48).translate(side*.105,.536,2.536+i*.217);
+      b.put(chevron,this.hot,-10-i*2);
+    }
+    for(const side of [-1,1]) {
+      b.panel(0,.331,2.958,.192,.33,1.375,steel,.049,side*.523);
+      b.panel(0,.448,2.953,.162,.125,1.351,rubber,.027,side*.523);
+      b.panel(0,.512,2.904,.065,.016,1.077,lime,.008,side*.523,0,-1.08);
+    }
+    const a=PI/2;
+    b.panel(a,.565,3.051,.586,.172,1.442,lime,.046);
+    b.panel(a,.646,2.931,.478,.09,.718,black,.026);
+    label(this.group,a,.695,2.931,.581,.279,serial(3));
+    for(let i=0;i<4;i++) b.panel(a,.655,3.344+.09*i,.381,.015,.041,rubber,.005);
+    for(const z of [2.431,3.69]) for(const x of [-.207,.207]) b.lug(a,.652,z,.028,x);
+    b.panel(0,0,3.994,1.305,1.084,.771,casing,.08);
+    b.panel(0,0,3.855,1.343,1.104,.219,rubber,.028);
+    b.panel(0,0,3.851,1.354,1.115,.103,lime,.017);
+    b.panel(0,0,4.124,1.356,1.191,.32,black,.061);
+    this.halo(0,.614,2.824,.649,.26);
+  }
+  meteor() {
+    const b=this.body, s=this.rotor, coral=0xff412e, lava=0x9b152b, bronze=0xffac45;
+    // A faceted sunstone with a hot interior and a cloud of drifting fragments.
+    const stone=(r,h)=>new T.OctahedronGeometry(r,0).scale(1,h,1);
+    s.put(stone(.493,1.78),coral,-40);
+    iter(6,(a,i)=>{
+      const x=.658*cos(a),z=.658*sin(a);
+      s.put(stone(.062+i%3*.034,1.52).rotateZ(.33*cos(a*3))
+        .translate(x,.335*sin(a*2),z),i%2 ? this.hot : coral,-1.22);
+    });
+    this.coreGlow=this.halo(0,0,0,1.683,.48);
+    this.rimGlow=this.halo(0,0,0,.814,.43);
+    // Crown prongs frame the crystal without covering the centre.
+    b.band(1.509,1.711,.431,black,.037);
+    b.band(1.525,1.585,.452,this.hot,.013,0,-1.17);
+    b.band(1.696,1.934,.51,lava,.066);
+    b.band(1.761,1.823,.542,bronze,.013);
+    b.band(1.906,3.793,.497,black,.028);
+    iter(5,a=>{
+      a+=.264;
+      b.panel(a,.484,1.794,.305,.236,.633,coral,.047,0,.176);
+      b.panel(a,.611,1.727,.167,.089,.549,bronze,.019,0,.176,.78);
+      b.panel(a,.662,1.737,.084,.013,.316,lava,.006,0,.176);
+      const shard=new T.ConeGeometry(.166,.788,4)
+        .rotateX(-1.25).translate(0,.669,1.195).rotateZ(a);
+      b.put(shard,bronze,.91);
+    });
+    b.band(2.072,2.321,.488,this.color,.023,0,-1.08);
+    b.band(2.137,2.208,.511,this.hot,.008,0,-1.21);
+    b.band(2.331,3.547,.54,lava,.022);
+    iter(8,a=>{
+      a+=.308;
+      b.panel(a,.546,2.914,.415,.13,1.146,coral,.042);
+      b.panel(a,.572,2.932,.239,.14,.903,lava,.028);
+      b.panel(a,.648,2.934,.051,.022,.788,this.hot,.008,0,0,-1.02);
+      b.panel(a,.562,2.36,.281,.115,.118,bronze,.018);
+      b.panel(a,.566,3.461,.284,.119,.105,bronze,.017);
+    });
+    // Brass sun medallion and floating jewel.
+    const dial=new Parts(this.group,this.mat);
+    dial.band(-.12,.024,.432,black,.035,0,.29,12);
+    dial.band(.013,.079,.4,bronze,.013,0,.72,12);
+    dial.band(.074,.105,.339,lava,.01);
+    dial.band(.087,.132,.208,rubber,.012);
+    dial.band(.119,.143,.183,this.hot,.006,0,-1.11);
+    dial.put(new T.OctahedronGeometry(.163).scale(1,1,.793).translate(0,0,.15),coral,-40);
+    iter(12,(a,i)=>{
+      dial.panel(a,.272,.114,i%3 ? .037 : .088,.097,.027,i%3?bronze:this.hot,.009,0,0,i%3?.62:-1.07);
+    });
+    const plate=dial.finish();
+    plate.rotation.set(-PI/2,0,.17);
+    plate.rotateOnWorldAxis(new T.Vector3(0,0,1),.622);
+    plate.position.set(-.37,.52,2.895);
+    this.halo(.622,.893,2.926,.721,.37);
+    b.band(3.49,3.817,.572,casing,.026);
+    b.band(3.513,3.631,.588,bronze,.018);
+    b.band(3.676,3.754,.584,this.color,.016,0,-1.13);
+    b.band(3.795,4.303,.655,lava,.042);
+    iter(10,a=>{
+      b.panel(a,.638,4.067,.337,.096,.418,rubber,.034);
+      b.panel(a,.681,4.057,.127,.022,.373,bronze,.009);
+    });
+  }
+  glove() {
+    const b=this.body, s=this.rotor, teal=0x00b699;
+    this.claws=[];
+    // Three fingers hinge inward independently around a floating field cage.
+    iter(3,(a,i)=>{
+      a-=.19;
+      const f=new Parts(this.group,this.mat);
+      f.panel(0,.15,-.345,.322,.259,.897,rubber,.049,0,.419);
+      f.panel(0,.231,-.363,.352,.235,.651,i===0?teal:ceramic,.035,0,.419);
+      f.panel(0,.348,-.374,.199,.058,.489,casing,.016,0,.419);
+      f.panel(0,.379,-.37,.072,.028,.362,this.hot,.008,0,.419,-1.06);
+      // Circular knuckles with dark axles and paired mint lights.
+      for(const [x,r,c] of [[.33,.193,black],[.376,.138,steel],[.402,.095,teal],[.41,.054,this.hot]]){
+        f.put(new T.CylinderGeometry(r,r,x,10).rotateZ(PI/2)
+          .translate(0,.324,-.781),c,c===this.hot?-1.24:null);
+      }
+      f.panel(0,.248,-1.031,.289,.24,.579,teal,.039,0,-.318);
+      f.panel(0,.353,-1.024,.199,.068,.313,ceramic,.023,0,-.318);
+      f.panel(0,.144,-1.031,.244,.034,.39,this.hot,.009,0,-.318,-1);
+      f.panel(0,.068,-1.385,.201,.202,.361,casing,.032,0,-.796);
+      f.panel(0,-.012,-1.454,.195,.175,.192,this.hot,.029,0,-.796,-1.1);
+      const joint=f.finish();
+      joint.position.set(-.409*sin(a),.409*cos(a),1.751);
+      this.claws.push({joint,a});
+      this.halo(a,.49,.28,.59,.35);
+      b.panel(a,.468,1.834,.423,.244,.569,rubber,.041);
+      b.panel(a,.591,1.856,.276,.089,.432,teal,.029);
+      b.lug(a,.638,1.866,.056);
+    });
+    s.put(new T.IcosahedronGeometry(.153,1),this.hot,-1.31);
+    s.put(new T.TorusGeometry(.292,.016,6,24),this.color,-1.17);
+    s.put(new T.TorusGeometry(.249,.011,5,21).rotateX(1.32),this.hot,-1.13);
+    this.halo(0,.021,.748,1.042,.53);
+    b.band(1.43,1.787,.399,this.color,.023,0,-.9);
+    b.band(1.772,2.178,.47,casing,.042);
+    b.band(2.096,2.221,.564,black,.023);
+    b.band(2.215,2.625,.436,rubber,.026);
+    for(let i=0;i<4;i++) b.band(2.259+i*.101,2.322+i*.101,.471,steel,.011);
+    b.band(2.612,4.363,.519,black,.031);
+    b.band(2.628,2.753,.561,teal,.021);
+    b.band(2.672,2.717,.576,this.hot,.008,0,-1.12);
+    // Armoured cuff with a lit capacitive strip and two braided leads.
+    iter(6,a=>{
+      a+=.387;
+      b.panel(a,.501,3.356,.519,.219,1.131,ceramic,.047);
+      b.panel(a,.611,3.629,.36,.025,.129,teal,.007);
+      b.lug(a,.613,2.961,.038,.151);
+      b.lug(a,.613,2.961,.038,-.151);
+    });
+    for(const a of [.887,1.937]) {
+      const pts=[];
+      for(let j=0;j<=10;j++) {
+        const r=.476+.193*sin(PI*j/10);
+        pts.push(new T.Vector3(-sin(a)*r,cos(a)*r,1.917+j*.113));
+      }
+      b.put(new T.TubeGeometry(new T.CatmullRomCurve3(pts),14,.057,8),teal,.61);
+    }
+    const a=.387;
+    b.panel(a,.608,3.285,.464,.133,.691,casing,.038);
+    b.panel(a,.673,3.288,.376,.047,.571,black,.023);
+    for(let i=0;i<5;i++) b.panel(a,.697,3.102+i*.093,.283,.029,.048,this.hot,.006,0,0,-10-i);
+    b.panel(1.434,.617,3.248,.313,.021,.492,black,.01);
+    label(this.group,1.434,.631,3.247,.418,.214,serial(5));
+    b.band(3.948,4.017,.647,teal,.011);
+    b.band(4.036,4.342,.671,casing,.034);
+    this.halo(.95,.582,2.704,.566,.36);
+  }
   animate(dt,t,fire,kick) {
     this.speed += (fire-this.speed)*(1-Math.exp(-dt*12));
     this.mat.uniforms.boost.value = this.speed;
@@ -501,7 +713,7 @@ class Tool {
       this.spin.position.z = sin(t*27)*.026*this.speed;
     } else if(this.index===1) {
       this.spin.position.z = .83*kick;
-    } else {
+    } else if(this.index===2) {
       this.spin.rotation.z += dt*(.92+this.speed*3);
       this.spin.position.z = .038*sin(t*4);
       this.orbits.forEach((hoop,i)=>{
@@ -510,6 +722,31 @@ class Tool {
         hoop.rotation.x = .55*dir+.31*sin(t*2+i);
         hoop.rotation.y = .39*cos(t*1.72+i);
       });
+    } else if(this.index===3) {
+      this.spin.rotation.x=-PI/2+.24;
+      this.spin.rotation.z -= dt*(1.97+this.speed*12.7);
+      this.spin.position.set(0,.222,.88+.423*kick);
+      const size=1-.61*kick;
+      this.spin.scale.setScalar(size);
+      this.rimGlow.position.set(-.772*size,.222+.058*size,this.spin.position.z+.123*size);
+      this.coreGlow.position.set(-.11*size,.222+.151*size,this.spin.position.z-.124*size);
+    } else if(this.index===4) {
+      this.spin.rotation.y += dt*(1.19+this.speed*3.47);
+      this.spin.rotation.z = .149*sin(t*2.1)+.23;
+      this.spin.position.set(0,.152+.085*sin(t*3)+.33*kick,.789);
+      const size=1+.077*this.speed-.47*kick;
+      this.spin.scale.setScalar(size);
+      this.rimGlow.position.set(-.433*size,this.spin.position.y,.877);
+      this.coreGlow.position.set(-.12*size,this.spin.position.y+.118*size,.789+.385*size);
+    } else if(this.index===5) {
+      this.spin.rotation.x += dt*(1.1+this.speed*3.7);
+      this.spin.rotation.y += dt*1.72;
+      this.spin.position.z=.49;
+      this.spin.scale.setScalar(1+.53*this.speed);
+      for(const {joint,a} of this.claws) {
+        const curl=.028*sin(t*2.3+a)-this.speed*.188+kick*.139;
+        joint.rotation.set(curl,0,a,'ZXY');
+      }
     }
     for(const {s,size,intensity} of this.flares) {
       const power = .93 + .07*sin(t*5) + this.speed*(.63+.13*sin(t*23));
@@ -524,7 +761,7 @@ export class Rig {
     this.scene = new T.Scene();
     this.camera = new T.PerspectiveCamera(70,16/9,.025,20);
     const glow = glowTexture();
-    this.tools = [0,1,2].map(i=>new Tool(i,glow));
+    this.tools = colors.map((_,i)=>new Tool(i,glow));
     this.carriage = new T.Group();
     this.tools.forEach(t=>this.carriage.add(t.group));
     this.scene.add(this.carriage);
@@ -551,7 +788,7 @@ export class Rig {
     const narrow = 1-T.MathUtils.smoothstep(aspect,.44,1.33);
     const sway = move*.052*sin(this.stride);
     const lift = .011*sin(time*1.85)+move*.049*sin(2*this.stride+.6);
-    const force = kick * [ .19,1,.69 ][index];
+    const force = kick * [ .19,1,.69,.52,.78,.39 ][index];
     const jitter = index===0 ? .008*fire : 0;
     const g = this.carriage;
     g.position.set(

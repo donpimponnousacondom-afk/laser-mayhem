@@ -1,16 +1,24 @@
+import {Career,upgrades,cash} from './career.js'
+import {showMap} from './map.js'
+import {lots} from './layout.js'
 import {Sound} from './audio.js'
 import credits from './CREDITS.md?raw'
 const $=id=>document.getElementById(id)
 const world=$('world'),hud=$('hud'),dlg=$('dialog')
+const career=new Career()
 const sound=new Sound()
-const prefs={level:83,sensitivity:100,quality:'auto',shake:true,invert:false}
+sound.pause(true)
+$('cityTotal').textContent='/ '+lots.length
+setInterval(()=>career.save(),950)
+window.addEventListener('pagehide',()=>career.save())
+const prefs={level:83,sensitivity:100,quality:'auto',shake:true,invert:false,birds:true}
 try{Object.assign(prefs,JSON.parse(localStorage.getItem('mayhem.settings')||'{}'))}catch{}
 const touch=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0&&innerWidth<1100
 document.body.classList.toggle('touch',touch)
 let game,playing=false,started=false,loading=false,panel='',lastVolume=83,prev=0,frames=0,frameTimer=0
 let tipTimer=0,toastTimer=0,pointerFallback=false,locked=false
 let mouseX=0,mouseY=0,lastCharge=0,newLock=true
-const icons=['#57eeff','#ffbf1d','#db9cff']
+const icons=['#57eeff','#ffbf1d','#db9cff','#c2ff42','#ff895f','#63ffd6']
 const arsenal=[...document.querySelectorAll('[data-tool]')]
 const text=(el,str)=>{if(el.textContent!==String(str))el.textContent=str}
 const percent=n=>Math.floor(100*n)+'%'
@@ -37,6 +45,7 @@ for(const name of Object.keys(prefs)){
   if(!el)continue
   el.oninput=()=>{
     prefs[name]=el.type==='checkbox'?el.checked:el.type==='range'?Number(el.value):el.value
+    if(name==='birds'&&game)game.birds.enable(prefs.birds)
     if(name==='quality'&&game){game.pixelScale=1;game.resize()}
     updatePrefs()
   }
@@ -52,10 +61,60 @@ $('fullscreen').onclick=async()=>{
 }
 document.onfullscreenchange=()=>icon('fullscreen',document.fullscreenElement?'shrink':'full',document.fullscreenElement?'Exit fullscreen':'Fullscreen')
 $('creditsMenu').textContent=credits.replace(/^# .*\n+/,'').replace(/\*\*|`/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/^## (.+)$/gm,(_,s)=>s.toUpperCase())
-const menus={pause:'Paused',controls:'Controls',settings:'Settings',credits:'Sound credits'}
+let direct=false
+function refreshArsenal(){
+  arsenal.forEach((b,i)=>b.hidden=!career.hasTool(i))
+  text($('wallet'),cash(career.wallet))
+  $('arsenal').classList.toggle('expanded',arsenal.filter(el=>!el.hidden).length>=4)
+}
+refreshArsenal()
+function shop(){
+  text($('balance').querySelector('strong'),cash(career.wallet))
+  text($('balance').lastElementChild,'$'+(1+career.level.profit*.5)+' / block')
+  $('upgrades').replaceChildren()
+  for(const entry of upgrades){
+    const {id,tool,tip,name,icon,color,cost,toggle}=entry
+    const n=career.level[id],price=cost[n],owned=n===cost.length
+    const canUse=owned&&(toggle||tool!==undefined&&started)
+    const b=document.createElement('button')
+    b.style.setProperty('--item',color)
+    const badge=cost.length>1?' '+n+'/'+cost.length:''
+    const action=!owned?cash(price):toggle?(career.active(id)?'On':'Off'):canUse?(game.tool===tool?'Equipped':'Equip'):'Owned'
+    b.disabled=owned?!canUse:price>career.wallet
+    b.className=owned?'owned':price>career.wallet?'unfunded':'buy'
+    b.dataset.id=id
+    b.innerHTML='<svg><use href="#'+icon+'"/></svg><span><strong>'+name+'<em>'+badge+'</em></strong><small>'+tip+'</small></span><b>'+action+'</b>'
+    b.onclick=()=>{
+      if(owned&&tool!==undefined&&started){
+        game.select(tool);resume();return
+      }
+      if(!career.buy(id))return
+      if(!owned){
+        sound.unlock()
+        sound.event('buy')
+        if(started&&tool!==undefined)game.select(tool)
+      }
+      refreshArsenal()
+      shop()
+      $('upgrades').querySelector('[data-id='+id+']').focus({preventScroll:true})
+    }
+    $('upgrades').append(b)
+  }
+}
+function overlay(name){
+  if(!playing)return
+  pause();direct=true;show(name)
+}
+$('shop').onclick=()=>overlay('shop')
+$('map').onclick=()=>overlay('map')
+$('homeShop').onclick=$('openShop').onclick=()=>show('shop')
+$('openMap').onclick=()=>show('map')
+const menus={shop:'Upgrade shop',map:'City map',pause:'Paused',controls:'Controls',settings:'Settings',credits:'Sound credits'}
 function show(next){
   for(const name in menus)$(name+'Menu').hidden=next!==name
-  panel=next
+  panel=next;dlg.dataset.panel=next
+  if(next==='shop')shop()
+  if(next==='map')showMap($('mapMenu'),game,id=>{game.travel(id);resume()})
   text($('heading'),menus[next])
   text($('slowState'),game?.slow?'On':'Off')
   if(!dlg.open)dlg.showModal()
@@ -65,7 +124,7 @@ function show(next){
 }
 function close(){
   if(panel==='credits')show('settings')
-  else if(panel==='pause')resume()
+  else if(panel==='pause'||direct&&started)resume()
   else if(started)show('pause')
   else dlg.close()
 }
@@ -81,6 +140,14 @@ dlg.addEventListener('click',e=>{
 })
 const ui={
   touch,
+  peck(){
+    if(!game.pecked){
+      game.pecked=true
+      this.tip('Hitchcock was right!   •   Run or shoot',2.4)
+    }
+    if(prefs.shake)game.shake=Math.max(game.shake,.35)
+    $('peck').animate([{opacity:0},{opacity:.6,offset:.12},{opacity:0}],{duration:380})
+  },
   select(i){
     hud.style.setProperty('--tint',icons[i])
     arsenal.forEach((b,j)=>b.classList.toggle('active',i===j))
@@ -93,10 +160,15 @@ const ui={
   tick(g,dt,cool){
     if((tipTimer-=Math.min(.08,dt))<=0)text($('tips'),'')
     if((toastTimer-=Math.min(.08,dt))<=0)text($('toast'),'')
-    text($('state'),[g.flying?'Flight':'',g.slow?'Slow-mo':''].filter(Boolean).join('  /  '))
+    text($('wallet'),cash(career.wallet))
+    if(g.career.wallet>=650&&!g.career.level.saw&&!this.suggested&&tipTimer<=0){
+      this.tip(touch?'Tap your cash to unlock the buzzsaw':'Buzzsaw available    •    B opens the shop',3.4)
+      this.suggested=true
+    }
+    text($('state'),[g.thrust?'Jetpack':g.flying?'Flight':'',g.slow?'Slow-mo':''].filter(Boolean).join('  /  '))
     text($('count'),g.city.down)
     text($('score'),g.scored.toLocaleString('en-US'))
-    text($('mult').firstElementChild,g.combo>=100?'+'+g.combo.toLocaleString('en-US'):'')
+    text($('mult').firstElementChild,g.combo>0?'+'+cash(g.combo):'')
     const ability=$('special')
     ability.disabled=g.charge<2500
     if(g.charge>=2500&&lastCharge<2500&&!g.ended)this.tip(touch?'Tap Mayhem to unleash it':'Mayhem ready    •    Press X',3.3)
@@ -132,14 +204,14 @@ document.addEventListener('pointerlockchange',()=>{
 })
 function pause(){
   if(!playing)return
-  playing=false
+  playing=false;direct=false;career.save()
   game.clearInputs();sound.pause(true)
   fingers.clear();$('stick').firstElementChild.style.transform=''
   if(document.pointerLockElement)document.exitPointerLock()
   show('pause')
 }
 function resume(){
-  dlg.close()
+  dlg.close();direct=false
   started=playing=true
   game.clearInputs();sound.unlock();sound.pause(false)
   world.focus();lock();prev=performance.now()
@@ -154,8 +226,9 @@ function start(){
   $('status').textContent='Building the city…'
   $('start').disabled=true
   if(!touch)lock()
-  import('./world.js').then(({Game})=>{
-    game=new Game(world,sound,prefs,ui)
+  import('./world.js').then(async ({Game,physicsReady})=>{
+    await physicsReady
+    game=new Game(world,sound,prefs,ui,career)
     loading=false
     launch()
     requestAnimationFrame(loop)
@@ -199,7 +272,7 @@ $('start').onclick=start
 $('pauseGame').onclick=pause
 $('resume').onclick=resume
 $('quit').onclick=()=>{
-  started=false;dlg.close()
+  started=false;direct=false;dlg.close()
   $('home').hidden=$('corner').hidden=false;hud.hidden=true
   $('start').focus()
 }
@@ -214,6 +287,9 @@ window.addEventListener('resize',()=>{if(game)game.resize()})
 window.addEventListener('contextmenu',e=>{if(playing)e.preventDefault()})
 window.addEventListener('keydown',e=>{
   if(!playing){
+    if(started&&dlg.open&&((panel==='shop'&&e.code==='KeyB')||(panel==='map'&&e.code==='Tab'))){
+      e.preventDefault();if(!e.repeat)close()
+    }
     if(e.code==='Enter'&&!started&&!dlg.open&&e.target===document.body)start()
     return
   }
@@ -223,7 +299,13 @@ window.addEventListener('keydown',e=>{
   if(['Space','ArrowLeft','ArrowUp','ArrowDown','ArrowRight','Tab'].includes(code))e.preventDefault()
   if(e.repeat)return
   game.input.keys.add(code)
-  if(/^Digit[123]$/.test(code))game.select(Number(code.at(-1))-1)
+  if(/^Digit[123456]$/.test(code)){
+    const tool=Number(code.at(-1))-1
+    if(career.hasTool(tool))game.select(tool)
+    else overlay('shop')
+  }
+  if(code==='KeyB')overlay('shop')
+  if(code==='Tab')overlay('map')
   if(code==='KeyF')game.toggleFly()
   if(code==='KeyT')game.slow=!game.slow
   if(code==='KeyR')game.reset()
@@ -232,7 +314,12 @@ window.addEventListener('keydown',e=>{
 })
 window.addEventListener('keyup',e=>game?.input.keys.delete(e.code))
 window.addEventListener('wheel',e=>{
-  if(playing){e.preventDefault();game.select((game.tool+(e.deltaY>0?1:2))%3)}
+  if(playing){
+    e.preventDefault()
+    let tool=game.tool
+    do{tool=(tool+(e.deltaY>0?1:arsenal.length-1))%arsenal.length}while(!career.hasTool(tool))
+    game.select(tool)
+  }
 },{passive:false})
 document.addEventListener('mousemove',e=>{
   if(playing&&document.pointerLockElement===world){

@@ -9,6 +9,13 @@ const cues = {
   land: [61.26, .93], jump: [62.31, .70], switch: [63.13, .71, 2], air: [64.79, 17.1],
   quack: [82.01, .73, 3]
 }
+const gear = {
+  jet: [.1, 5.87], ignite: [6.09, 1.05], vent: [7.26, .88],
+  saw: [8.26, 1.51, 2], slice: [11.52, 1.19, 3], meteor: [15.45, 2.15, 2],
+  grab: [19.99, 1.47, 2], throw: [23.17, 1.48, 2], bounce: [26.37, 1.13, 2],
+  buy: [28.87, 1.56], slide: [30.55, 2.03, 3], gull: [37, 1.17, 5],
+  flap: [43.45, .95, 3], peck: [46.66, .36, 3]
+}
 
 // Mix, minimum time between events, pitch variation, reference distance, max copies.
 // A positive distance means a world source that follows changes of listener position.
@@ -27,19 +34,33 @@ const profile = {
   jump:     [ .20, .17,  .05,   0, 2],
   land:     [ .42, .12,  .08,   0, 2],
   engage:   [ .54, .105, .055,  0, 2],
-  release:  [ .25, .16,  .04,   0, 2]
+  release:  [ .25, .16,  .04,   0, 2],
+  ignite:   [ .32, .22,  .07,   0, 2],
+  vent:     [ .17, .22,  .10,   0, 2],
+  saw:      [ .67, .10,  .09,  38, 3],
+  slice:    [ .64, .13,  .13,  41, 4],
+  meteor:   [ .98, .21,  .05,  91, 3],
+  grab:     [ .59, .11,  .075, 49, 2],
+  throw:    [ .78, .11,  .08,  47, 3],
+  bounce:   [ .46, .18,  .105, 23, 3],
+  buy:      [ .57, .08,  .035,  0, 2],
+  slide:    [ .53, .24,  .125, 35, 4],
+  gull:     [ .29, .41,  .12,  28, 2],
+  flap:     [ .32, .21,  .12,   7, 3],
+  peck:     [ .39, .13,  .125,  3, 2]
 }
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
 const point = p => p && ({x:p.x, y:p.y, z:p.z})
 const random = amount => (Math.random() * 2 - 1) * amount
 const sprite = new URL('./sounds/mix.mp3', import.meta.url)
-const loadBank = () => fetch(sprite).then(response => {
+const gearSprite = new URL('./sounds/gear.mp3', import.meta.url)
+const loadBank = url => fetch(url).then(response => {
   if (!response.ok) throw Error('Could not load sound effects')
   return response.arrayBuffer()
 }).catch(() => null)
 
-function unpack(ctx, data) {
+function unpack(ctx, data, timings) {
   const rate = data.sampleRate
   // Some browser decoders keep the MP3 encoder delay. Align to the initial
   // sustained sound if they omitted gapless trimming.
@@ -47,7 +68,7 @@ function unpack(ctx, data) {
   const onset = wave.findIndex(x => Math.abs(x) > .012)
   const offset = clamp(onset - Math.round(rate * .10), 0, Math.round(.066 * rate))
   const bank = {}
-  for (const [name, [start, length, count=1]] of Object.entries(cues)) {
+  for (const [name, [start, length, count=1]] of Object.entries(timings)) {
     bank[name] = Array.from({length:count}, (_, index) => {
       const first = Math.round((start + index * (length + .12)) * rate) + offset
       const size = Math.round(length * rate)
@@ -61,7 +82,10 @@ function unpack(ctx, data) {
 
 export class Sound {
   constructor() {
-    this.pending = loadBank()
+    this.banks = [
+      {url:sprite, timings:cues, pending:loadBank(sprite)},
+      {url:gearSprite, timings:gear, pending:loadBank(gearSprite)}
+    ]
     this.volume = .85
     this.voices = new Set()
     this.previous = {}
@@ -83,26 +107,36 @@ export class Sound {
     }
     const ctx = this.ctx
     if (ctx.state !== 'running') ctx.resume().catch(() => {})
-    if (!this.ready) {
-      this.ready = this.pending.then(async bytes => {
-        if (!bytes) bytes = await loadBank()
-        if (!bytes) throw Error('No audio data')
-        this.bank = unpack(ctx, await ctx.decodeAudioData(bytes))
-        this.pending = null
-        this.air = this.play('air', 0, true, .64, .99, null, 0)
-        this.air.gain.gain.setTargetAtTime(.052, ctx.currentTime, .35)
-        for (const q of this.intro) {
-          if (ctx.currentTime - q.time < .42) this.event(q.name, q.pos, q.intensity)
-        }
-        this.intro.length = 0
-        if (this.firing) this.laser(true, this.contact)
-      }).catch(e => {
-        console.warn('Sound bank unavailable', e)
-        this.pending = loadBank()
-        this.ready = null
+    // Let either bank begin playing as soon as its own decode finishes.
+    for (const b of this.banks) {
+      if (!b.ready) b.ready = this.prepare(b).catch(e => {
+        console.warn('Sound bank unavailable', b.url, e)
+        b.pending = loadBank(b.url)
+        b.ready = null
       })
     }
+    this.ready = Promise.all(this.banks.map(b => b.ready))
     return this.ready
+  }
+
+  async prepare(b) {
+    const ctx = this.ctx
+    const bytes = (await b.pending) || await loadBank(b.url)
+    if (!bytes) throw Error('No audio data')
+    const sounds = unpack(ctx, await ctx.decodeAudioData(bytes), b.timings)
+    this.bank = Object.assign(this.bank || {}, sounds)
+    b.pending = null
+    if (sounds.air) {
+      this.air = this.play('air', 0, true, .052, .99, null, 0)
+      this.air.gain.gain.setTargetAtTime(.052, ctx.currentTime, .35)
+      if (this.firing) this.laser(true, this.contact)
+    }
+    if (sounds.jet && this.thrusting) this.jet(true)
+    this.intro = this.intro.filter(q => {
+      if (!sounds[q.name]) return true
+      if (ctx.currentTime - q.time < .42 || q.name === 'buy') this.event(q.name, q.pos, q.intensity)
+      return false
+    })
   }
 
   setup() {
@@ -110,6 +144,10 @@ export class Sound {
     this.bus = c.createGain()
     this.master = c.createGain()
     this.master.gain.value = this.paused ? 0 : this.volume
+    // Purchases can happen while the world is paused.
+    this.ui = c.createGain()
+    this.ui.gain.value = this.volume
+    this.ui.connect(c.destination)
     const limiter = c.createDynamicsCompressor()
     limiter.threshold.value = -9
     limiter.knee.value = 8
@@ -133,6 +171,7 @@ export class Sound {
 
   setVolume(v) {
     this.volume = clamp(v, 0, 1)
+    if (this.ui) this.ui.gain.setTargetAtTime(this.volume, this.ctx.currentTime, .013)
     if (this.master && !this.paused)
       this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, .013)
   }
@@ -142,6 +181,7 @@ export class Sound {
     if (paused) {
       this.firing = false
       this.stopBeam(false)
+      this.jet(false)
       this.intro.length = 0
     }
     if (!this.ctx) return
@@ -156,7 +196,7 @@ export class Sound {
     const v = {name, src, gain, lr, pos, ref, pitch, level, start:now}
     src.buffer = this.bank[name][index]
     src.loop = looping
-    src.playbackRate.value = pitch * this.speed
+    src.playbackRate.value = pitch * (name === 'buy' ? 1 : this.speed)
     lr.pan.value = pan
     gain.gain.value = looping ? 0 : level
     if (pos && ref) {
@@ -166,8 +206,8 @@ export class Sound {
       src.connect(v.filter).connect(gain)
       this.spatial(v, true)
     } else src.connect(gain)
-    gain.connect(lr).connect(this.bus)
-    if (name !== 'air' && name !== 'step' && name !== 'switch') gain.connect(this.send)
+    gain.connect(lr).connect(name === 'buy' ? this.ui : this.bus)
+    if (name !== 'air' && name !== 'step' && name !== 'switch' && name !== 'buy') gain.connect(this.send)
     this.voices.add(v)
     src.onended = () => {
       this.voices.delete(v)
@@ -213,8 +253,9 @@ export class Sound {
   }
 
   event(name, pos=null, intensity=1) {
-    if (this.paused || !profile[name] || intensity <= 0) return
-    if (!this.bank) {
+    if ((this.paused && name !== 'buy') || !profile[name] || intensity <= 0) return
+    if (name === 'buy' && this.ctx?.state !== 'running') this.unlock()
+    if (!this.bank?.[name]) {
       if (this.ctx && this.intro.length < 16)
         this.intro.push({name, pos:point(pos), intensity, time:this.ctx.currentTime})
       return
@@ -249,7 +290,7 @@ export class Sound {
   laser(active, hit=null) {
     this.firing = !!active && !this.paused
     this.contact = hit
-    if (!this.bank) return
+    if (!this.bank?.beam) return
     if (!this.firing) return this.stopBeam(true)
     if (!this.beam) {
       this.event('engage')
@@ -269,6 +310,26 @@ export class Sound {
     this.beam = this.sizzle = null
   }
 
+  jet(active) {
+    this.thrusting = !!active && !this.paused
+    if (!this.bank?.jet || !!this.nozzles === this.thrusting) return
+    const t = this.ctx.currentTime
+    if (this.thrusting) {
+      this.event('ignite')
+      // Independent playheads behind the left and right shoulders.
+      this.nozzles = [-1, 1].map(side => {
+        const v = this.play('jet', 0, true, .17, .96 + side*.024, null, 0, side*.63)
+        v.src.playbackRate.value = .78 * this.speed
+        v.gain.gain.setTargetAtTime(v.level, t, .092)
+        return v
+      })
+    } else {
+      if (!this.paused) this.event('vent', null, clamp((t-this.nozzles[0].start)*2, .14, 1))
+      for (const v of this.nozzles) this.stop(v)
+      this.nozzles = null
+    }
+  }
+
   update(dt, pos, forward, slow=false) {
     this.pos = pos
     this.forward = forward
@@ -277,11 +338,15 @@ export class Sound {
     const speed = slow ? .62 : 1
     if (speed !== this.speed) {
       this.speed = speed
-      for (const v of this.voices) v.src.playbackRate.setTargetAtTime(speed*v.pitch, t, .063)
+      for (const v of this.voices) if (v.name !== 'buy') v.src.playbackRate.setTargetAtTime(speed*v.pitch, t, .063)
     }
     if (t < this.panTime) return
     this.panTime = t+.027
     for (const v of this.voices) if (v.filter && !v.stopping) this.spatial(v)
+    if (this.nozzles) for (const v of this.nozzles) {
+      const pitch = v.pitch + Math.min(.09, (t-v.start)*.04) + random(.017)
+      v.src.playbackRate.setTargetAtTime(pitch*speed, t, .12)
+    }
     if (this.beam) {
       const age = t - this.beam.start
       const heat = Math.min(.14, age*.047)

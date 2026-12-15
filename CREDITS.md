@@ -1,6 +1,6 @@
 # Laser Mayhem sound credits
 
-The 39 cues in `sounds/mix.mp3` use [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) sources. The game combines field recordings, Foley and designed effects. The sounds were cut, layered, retuned, filtered and mixed into new effects for this game.
+The 70 cues in `sounds/mix.mp3` and `sounds/gear.mp3` use [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) sources. The game combines field recordings, Foley and designed effects. The sounds were cut, layered, retuned, filtered and mixed into new effects for this game.
 
 ## Demolition and energy
 
@@ -23,3 +23,17 @@ The 39 cues in `sounds/mix.mp3` use [CC0 1.0 Universal](https://creativecommons.
 
 - **gibarroule** recorded [Duck Quack](https://freesound.org/people/gibarroule/sounds/365133/) in Kuhhorst, Germany.
 - **Mikes-MultiMedia** edited [Single Quack From a Duck](https://freesound.org/people/Mikes-MultiMedia/sounds/418509/) from [ducks1.wav](https://freesound.org/people/squashy555/sounds/244329/) by **squashy555**.
+
+## Equipment and shop
+
+- **[bangcorrupt](https://freesound.org/people/bangcorrupt/sounds/834334/)** recorded a circular saw cutting concrete. The blade also uses wood-cutting recordings by [LiezelDippenaar](https://freesound.org/people/LiezelDippenaar/sounds/707513/) and [wjoojoo](https://freesound.org/people/wjoojoo/sounds/179662/).
+- The jetpack and falling meteors combine [craigsmith’s turbine](https://freesound.org/people/craigsmith/sounds/437911/), [studioste’s airshow recording](https://freesound.org/people/studioste/sounds/818693/), [JoanCalsina’s Bardenas Reales flyby](https://freesound.org/people/JoanCalsina/sounds/851222/) and [egomassive’s edit](https://freesound.org/people/egomassive/sounds/536809/) of a flyby by Laribum.
+- [drake.deweerd21](https://freesound.org/people/drake.deweerd21/sounds/734759/) supplied the low frequencies of the magnetic glove.
+- [Agentjoshh’s spring doorstop](https://freesound.org/people/Agentjoshh/sounds/361374/) and [suzenako’s mouth harp](https://freesound.org/people/suzenako/sounds/537060/) give the boots their bounce.
+- The shop uses an [antique cash register recording](https://freesound.org/people/deleted_user_96253/sounds/351304/) from Freesound account 96253.
+- Smaller slides combine [craigsmith’s rock and dirt](https://freesound.org/people/craigsmith/sounds/675728/) with [iwanPlays’ gravel mix](https://freesound.org/people/iwanPlays/sounds/567249/) of recordings by adamgryu, alancat and spookymodem.
+
+## Gulls
+
+- [Fania_Katz](https://freesound.org/people/Fania_Katz/sounds/848876/) recorded an angry black-headed gull on the Baltic coast. [mycompasstv](https://freesound.org/people/mycompasstv/sounds/738675/) recorded two gulls calling in the city.
+- The close wingbeats combine an [umbrella flapped by DigPro120](https://freesound.org/people/DigPro120/sounds/395242/) with a [towel flapped by Peter Brucker](https://freesound.org/people/XfiXy8/sounds/467294/).
