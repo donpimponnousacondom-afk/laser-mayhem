@@ -21,6 +21,9 @@ export const payloads=[
   {id:'carpet',name:'Carpet bomb',short:'Carpet bomb',icon:'bomb',color:'#ff9470',cost:6000,tip:'A bomber run walks a line of blasts away from you.'},
   {id:'twister',name:'Twister',short:'Twister',icon:'twister',color:'#9fd8ff',cost:8500,tip:'A tornado tears through the city for 12 seconds.'}
 ]
+// A single-shot superweapon on slot 8. Every career starts with one free nuke.
+export const bazooka={id:'bijan',name:'Bijan Bazooka',image:'/bijan-face.jpg',color:'#ffd23f',cost:15000,tool:7,
+  tip:'One super nuke that flattens nearly the whole island. Its fallout pays nothing. Buy again to reload.'}
 // The two final upgrades share one currency, awarded only by a full clear.
 export const prizes=[
   {id:'punch',name:'Haymaker',icon:'fist',tip:'Hold to charge, release to punch. Aim down to rip up the street.',tool:6},
@@ -63,12 +66,19 @@ export class Career {
     this.stats.islands=Math.max(this.stats.islands,this.visited.length)
     // Contracts validate their own shape. Anything unexpected is regenerated.
     this.jobs=data.jobs&&typeof data.jobs==='object'?data.jobs:null
+    // Older saves have no field yet, so they also get the free first shot.
+    this.nukes=data.nukes===0?0:1
     this.fraction=0;this.pending=false
   }
   save(){
     if(!this.pending)return
-    const {wallet,level,off,strikes,clears,payload,stats,trophies,visited,jobs}=this
-    try{this.storage.setItem(saveKey,JSON.stringify({wallet,level,off,strikes,clears,payload,stats,trophies,visited,jobs}));this.pending=false}catch{}
+    const {wallet,level,off,strikes,clears,payload,stats,trophies,visited,jobs,nukes}=this
+    try{this.storage.setItem(saveKey,JSON.stringify({wallet,level,off,strikes,clears,payload,stats,trophies,visited,jobs,nukes}));this.pending=false}catch{}
+  }
+  useNuke(){
+    if(!this.nukes)return false
+    this.nukes=0;this.pending=true;this.save()
+    return true
   }
   giveStrike(){this.strikes=1;this.pending=true;this.save()}
   useStrike(){
@@ -114,6 +124,7 @@ export class Career {
   }
   hasTool(i){
     if(i===6)return this.active('punch')
+    if(i===bazooka.tool)return this.nukes>0
     return i>=0&&i<3 || this.active(upgrades.find(entry=>entry.tool===i)?.id)
   }
   // A mod is live only while both the mod and its base tool are available.
@@ -122,6 +133,13 @@ export class Career {
     return !!entry&&this.active(entry.id)&&this.hasTool(tool)
   }
   buy(id){
+    if(id===bazooka.id){
+      // Holds one shell at a time.
+      if(this.nukes||this.wallet<bazooka.cost)return false
+      this.wallet-=bazooka.cost;this.nukes=1
+      this.pending=true;this.save()
+      return true
+    }
     const special=prizes.find(a=>a.id===id)
     if(special){
       if(this.level[id]&&special.toggle)this.off[id]=!this.off[id]

@@ -3,6 +3,10 @@ import './expansion.css'
 const $=id=>document.getElementById(id)
 const text=(el,v)=>{if(el.textContent!==v)el.textContent=v}
 const notes=[
+  ['2.5.0','Bijan Bazooka',[
+    'The Bijan Bazooka sits in slot 8 with one free super nuke. A single shell flattens nearly the whole island. A mushroom cloud follows the shockwave, which also clears out the gulls.',
+    'Wreckage from the nuke pays no cash and counts toward no contracts, trophies or district keys. Buy another shell in the shop for $15,000. The bazooka is banned from Blitz.'
+  ]],
   ['2.4.0','Wrecking Crew',[
     'Keep the destruction going to build a chain. Spree, Rampage, Cataclysm and Apocalypse raise your cash multiplier up to ×3. Bring buildings down close together for a double or triple topple bonus.',
     'Three paid contracts wait in the corner. Finish one and a new job takes its place. Bounties grow as you complete more.',

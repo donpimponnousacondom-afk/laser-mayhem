@@ -15,11 +15,13 @@ import {Chain,TIERS} from './chain.js'
 import {Contracts} from './contracts.js'
 import {checkTrophies} from './trophies.js'
 import {launchPayload,advanceTwister,advanceBombs,scatterBomblets,advanceBomblets} from './payloads.js'
+import {fireNuke,advanceNuke,nukeTimeScale,armed} from './nuke.js'
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const {min,max,abs,cos,sin,random}=Math
 const clamp=(v,lo,hi)=>min(max(lo,v),hi)
 const distance=245
-const cooldowns=[.085,.66,2.4,.62,2.45,.34,PUNCH_COOLDOWN]
+// The last slot is the single-shot Bijan Bazooka, which never cools down.
+const cooldowns=[.085,.66,2.4,.62,2.45,.34,PUNCH_COOLDOWN,1]
 export const BLITZ_TIME=90
 export const BLITZ_COUNT=3
 const TOWER_BONUS=250
@@ -181,8 +183,8 @@ export class Game {
     this.orbital.rest=rest
     this.orbital.delay=active||incoming?8:delay
     restore(this)
-    Object.assign(this,{tool,charge,slow,blitz,source})
-    this.ui.select(tool)
+    Object.assign(this,{tool:this.career.hasTool(tool)?tool:0,charge,slow,blitz,source})
+    this.ui.select(this.tool)
     if(this.career.visit(place.key)&&this.career.stats.islands>1)this.ui.callout?.('New island!','#84ecd6',.8)
     if(dx||dz){
       Object.assign(this.input,{x,z,jump})
@@ -206,6 +208,8 @@ export class Game {
     this.clears=new DistrictClears(this)
     this.birds.enable(this.prefs.birds)
     this.chain.reset()
+    if(this.nuke?.obj)this.scene.remove(this.nuke.obj)
+    Object.assign(this,{nuke:null,fallout:0,nuked:false})
     Object.assign(this,{yaw:-Math.atan2(10,51),pitch:.083,tool:0,well:null,punch:null,windup:0,coolSpan:cooldowns.slice(),
       combo:0,comboTime:0,charge:0,scored:0,projectiles:[],ducks:[],bombs:[],bomblets:[],twister:null,beamTime:0,
       kick:0,shake:0,zoom:0,stepClock:0,stepPhase:0,speed:0,flying:false,blitz:null,source:0,bullet:0,lastTimber:-99,
@@ -259,6 +263,11 @@ export class Game {
     const dist=this.pos.distanceTo(at)
     const power=min(1.5,50/(dist+5))
     const filming=!!this.orbital.shot
+    // Nothing destroyed by the super nuke's fallout earns cash, stats or contracts.
+    if(this.fallout>0&&(type==='tower'||type==='damage')){
+      if(type==='damage'&&param>0)this.sound.event('glass',at,min(1,Math.sqrt(param)/5))
+      return
+    }
     if(type==='fall'&&n>170){
       this.sound.event('collapse',at,min(1.5,.4+n/2500))
       this.shake=max(this.shake,min(.38,n/6000)*power)
@@ -336,6 +345,7 @@ export class Game {
     this.tool=i;this.kick=.15;this.beamTime=0;this.bore=null;this.laserClock=0
     this.ui.select(i)
     this.sound.event('switch')
+    if(i===7)this.ui.tip(this.blitz?'The Bijan Bazooka is banned from Blitz':'One super nuke   •   Fire when ready',2.6)
   }
   travel(id){
     if(this.orbital.shot||this.transition)return
@@ -513,6 +523,7 @@ export class Game {
     this.beamTime=laser?min(1,this.beamTime+dt*1.2):0
     for(let i=0;i<cooldowns.length;i++)this.cool[i]=max(0,this.cool[i]-dt/this.career.cooldown)
     if(tool===6&&!locked)windUp(this,dt)
+    this.rig.arm?.(armed(this))
     this.rig.update(dt,camera.aspect,tool,tool===6?this.windup:fire?1:0,this.kick,this.speed,this.time,this.zoom,tool===2&&this.career.active('mega'))
     if(tool===5){
       input.tap=false
@@ -531,6 +542,9 @@ export class Game {
           this.cool[5]=cooldowns[5];this.kick=1
         }
       }
+    }else if(tool===7){
+      input.tap=false
+      if(fire)fireNuke(this)
     }else if(tool!==6&&fire){
       input.tap=false
       const origin=camera.position
@@ -653,6 +667,7 @@ export class Game {
         this.projectiles.splice(j,1)
       }
     }
+    advanceNuke(this,dt)
     advanceBomblets(this,dt)
     advanceBombs(this,dt)
     advanceTwister(this,dt)
@@ -687,7 +702,7 @@ export class Game {
     // Timber cam eases in and out of a brief slow motion around a collapse.
     this.bullet=max(0,this.bullet-real)
     const timber=this.bullet>0&&!a.shot?.3+.7*(1-Math.sin(Math.PI*min(1,this.bullet/1.15))):1
-    const dt=real*(this.slow&&!a.shot ? .24 : timber)
+    const dt=real*(this.slow&&!a.shot ? .24 : timber)*nukeTimeScale(this,real)
     this.time+=dt
     if(!a.shot){
       this.move(real*(this.slow ? .6 : timber<1 ? .5+.5*timber : 1))
@@ -726,7 +741,10 @@ export class Game {
       this.city.changed=true
     }
     const diff=this.city.broken-this.scored
-    if(diff>0){
+    if(diff>0&&this.fallout>0){
+      // Blocks lost to the super nuke pay nothing and build no chain or meters.
+      this.scored+=diff
+    }else if(diff>0){
       const up=this.chain.add(diff)
       this.reward(diff)
       a.signal(diff)
@@ -746,11 +764,11 @@ export class Game {
           this.sound.event('reward',null,.35+up*.12)
         }
       }
-      if(!this.ended&&this.city.down===this.city.towers.length){
-        this.ended=true
-        this.ui.toast('Skyline erased!',4)
-        this.ui.tip(this.ui.touch?'Pause to rebuild the city':'Press R to rebuild the city',6)
-      }
+    }
+    if(diff>0&&!this.ended&&this.city.down===this.city.towers.length){
+      this.ended=true
+      this.ui.toast('Skyline erased!',4)
+      this.ui.tip(this.ui.touch?'Pause to rebuild the city':'Press R to rebuild the city',6)
     }
     this.chain.update(dt)
     this.advanceBlitz(real)

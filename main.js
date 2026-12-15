@@ -2,7 +2,7 @@ import {climatePanel} from './climate-ui.js'
 import {prizeShop,prizeIcons,districtHUD} from './prizes.js'
 import {showWorlds,eventHUD} from './expansion.js'
 import {readAddress,shareURL} from './seeds.js'
-import {Career,upgrades,payloads,cash} from './career.js'
+import {Career,upgrades,payloads,bazooka,cash} from './career.js'
 import {showMap} from './map.js'
 import {lots} from './layout.js'
 import {Sound} from './audio.js'
@@ -27,7 +27,8 @@ document.body.classList.toggle('touch',touch)
 let game,playing=false,started=false,loading=false,panel='',lastVolume=83,prev=0,frames=0,frameTimer=0
 let tipTimer=0,toastTimer=0
 let mouseX=0,mouseY=0,lastCharge=0,newLock=true
-const icons=['#80e7cf','#ffac54','#d4a3ed','#c1dc65','#ff8968','#66dbc9','#ff875c','#ffce46']
+// Tools 0-6, the Bijan Bazooka, then the orbital wrist terminal.
+const icons=['#80e7cf','#ffac54','#d4a3ed','#c1dc65','#ff8968','#66dbc9','#ff875c','#ffd23f','#ffce46']
 const arsenal=[...document.querySelectorAll('[data-tool]')]
 const text=(el,str)=>{if(el.textContent!==String(str))el.textContent=str}
 const percent=n=>Math.floor(100*n)+'%'
@@ -101,7 +102,8 @@ function shop(){
     b.disabled=disabled
     b.className=cls
     b.dataset.id=entry.id
-    b.innerHTML='<svg><use href="#'+entry.icon+'"/></svg><span><strong>'+entry.name+'<em>'+badge+'</em></strong><small>'+entry.tip+'</small></span><b>'+action+'</b>'
+    const art=entry.image?'<img src="'+entry.image+'" alt="">':'<svg><use href="#'+entry.icon+'"/></svg>'
+    b.innerHTML=art+'<span><strong>'+entry.name+'<em>'+badge+'</em></strong><small>'+entry.tip+'</small></span><b>'+action+'</b>'
     b.onclick=click
     list.append(b)
   }
@@ -133,6 +135,20 @@ function shop(){
   }
   group('Tools and gear')
   for(const entry of upgrades)if(entry.mod===undefined)upgrade(entry)
+  {
+    const loaded=career.nukes>0,blitz=!!(started&&game.blitz)
+    const afford=bazooka.cost<=career.wallet
+    card(bazooka,{
+      badge:loaded?' Loaded':'',
+      action:blitz?'Not in Blitz':loaded?(started&&game.tool===7?'Equipped':started?'Equip':'Loaded'):cash(bazooka.cost),
+      disabled:blitz||(loaded?!started:!afford),
+      cls:loaded?'owned':afford?'buy':'unfunded',
+      click(){
+        if(loaded){game.select(7);resume();return}
+        if(career.buy(bazooka.id))bought(bazooka.id,true,7)
+      }
+    })
+  }
   group('Weapon mods','Switch any mod off for free')
   for(const entry of upgrades)if(entry.mod!==undefined)upgrade(entry)
   group('Mayhem payload','Fills every 2,500 blocks  ·  X to release')
@@ -263,6 +279,12 @@ const ui={
     if(msg)$('toast').animate([{scale:1.28,opacity:.2},{scale:1,opacity:1}],{duration:195})
   },
   callout:(msg,color,size,duration)=>crewHUD.callout(msg,color,size,duration),
+  // A white-out that burns off through gold, for the super nuke.
+  flash(){
+    $('flash').animate([{opacity:1,background:'#fffdf2'},{opacity:.95,background:'#fff1b8',offset:.18},{opacity:0,background:'#ff9a3d'}],
+      {duration:prefs.shake?1900:900,easing:'ease-out'})
+  },
+  armory:()=>refreshArsenal(),
   popup:(at,value)=>crewHUD.popup(at,value),
   contract(job){
     crewHUD.callout('Contract done   +'+cash(job.reward),'#9cf06a',.95)
@@ -430,7 +452,7 @@ window.addEventListener('keydown',e=>{
   if(['Space','ArrowLeft','ArrowUp','ArrowDown','ArrowRight','Tab'].includes(code))e.preventDefault()
   if(e.repeat||game.orbital.shot||game.transition)return
   game.input.keys.add(code)
-  if(/^Digit[1234567]$/.test(code)){
+  if(/^Digit[1-8]$/.test(code)){
     const tool=Number(code.at(-1))-1
     if(career.hasTool(tool))game.select(tool)
     else overlay('shop')
@@ -450,8 +472,10 @@ window.addEventListener('keyup',e=>game?.input.keys.delete(e.code))
 window.addEventListener('wheel',e=>{
   if(playing){
     e.preventDefault()
-    let tool=game.tool
-    do{tool=(tool+(e.deltaY>0?1:arsenal.length-1))%arsenal.length}while(!career.hasTool(tool))
+    // The one-shot bazooka is left out of the wheel so a scroll can't arm it by accident.
+    const cycle=arsenal.length-1
+    let tool=game.tool===7?0:game.tool
+    do{tool=(tool+(e.deltaY>0?1:cycle-1))%cycle}while(!career.hasTool(tool))
     game.select(tool)
   }
 },{passive:false})

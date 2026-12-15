@@ -127,3 +127,10 @@
  #jobs{font-size:.62em;top:calc(var(--safe) + 3.3em)}
  #banner{font-size:.8em}
 }
+
+/* Bijan Bazooka */
+#flash{position:absolute;inset:0;opacity:0;pointer-events:none;background:#fffdf2}
+#arsenal button.bijan img{width:1.42em;height:1.42em;border-radius:50%;border:2px solid currentColor;object-fit:cover;flex:none}
+#arsenal button.bijan:not(.active){color:#ffd23f}
+#upgrades button>img{width:2.46em;height:2.46em;flex:none;border-radius:50%;border:2px solid var(--ink);object-fit:cover;rotate:-6deg;background:var(--item)}
+@media(max-width:930px){#upgrades button>img{width:1.75em;height:1.75em}}

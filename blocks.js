@@ -557,6 +557,29 @@ export class City {
     this.onBlast?.(center,r,kind)
     return n+props.length+dug
   }
+  // Strip a building or loose section down to floor `cut` in one pass. A grid
+  // blast per tower would cost far more when a shockwave crosses the island.
+  // Only every `sample`th voxel becomes debris, thrown away from `from`.
+  vaporize(b,from,force,cut=0,sample=5){
+    if(!b.cells.length)return 0
+    const {a}=b
+    let n=0
+    for(const i of b.cells){
+      const c=a[i]
+      if(!c||Y(i)<cut)continue
+      a[i]=0
+      if(n++%sample===0){
+        worldPoint(b,i,p)
+        this.rubble.scatter(p,c,from,p.distanceTo(from)+1,force,null,random()<.2)
+      }
+    }
+    if(!n)return 0
+    b.dirty=b.changed=true
+    b.hit=from.clone().applyMatrix4(inv.copy(b.mesh.matrixWorld).invert())
+    this.broken+=n
+    this.changed=true
+    return n
+  }
   releasePiece(source,cells,velocity,angular,fractures=0){
     // Leave structural pieces indefinitely. Only crumbs become short-lived particles.
     if(cells.length<8){

@@ -29,7 +29,7 @@ export function stash(g){
   const nests=g.birds.nests.map(n=>!!n.gone)
   const terrain=g.island.terrain.snapshot()
   const modified=city.lots.length||props.length||nests.some(Boolean)||terrain.length
-  g.history.remember(g.place,modified?{city,props,nests,terrain}:null)
+  g.history.remember(g.place,modified?{city,props,nests,terrain,nuked:!!g.nuked}:null)
 }
 
 export function mount(g,place){
@@ -61,4 +61,5 @@ export function restore(g){
   g.island.restore(saved.props)
   g.birds.nests.forEach((n,i)=>n.gone=saved.nests[i]||!g.birds.supported(n))
   g.scored=g.city.broken
+  g.nuked=!!saved.nuked
 }

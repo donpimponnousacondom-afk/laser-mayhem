@@ -7,8 +7,8 @@
   <meta name="description" content="A seaside holiday with a whole city to demolish. Swing a skyscraper, chase UFOs and share your favorite island.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Laser Mayhem">
-  <meta property="og:title" content="Laser Mayhem v2.4.0 · Wrecking Crew">
-  <meta property="og:description" content="Chain the chaos up to ×3, take on demolition contracts, set a 90-second Blitz record and unleash a twister on the skyline.">
+  <meta property="og:title" content="Laser Mayhem v2.5.0 · Bijan Bazooka">
+  <meta property="og:description" content="Fire the Bijan Bazooka’s super nuke, chain the chaos up to ×3, take on demolition contracts and set a 90-second Blitz record.">
   <meta property="og:url" content="https://laser-mayhem.vercel.app/">
   <meta property="og:image" content="https://laser-mayhem.vercel.app/share-2-2.jpg">
   <meta property="og:image:secure_url" content="https://laser-mayhem.vercel.app/share-2-2.jpg">
@@ -17,8 +17,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="A giant yellow duck in sunglasses and a panicking gull tower over the crumbling seafront.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Laser Mayhem v2.4.0 · Wrecking Crew">
-  <meta name="twitter:description" content="Chain the chaos, cash in contracts and beat your Blitz best.">
+  <meta name="twitter:title" content="Laser Mayhem v2.5.0 · Bijan Bazooka">
+  <meta name="twitter:description" content="Nuke the skyline, chain the chaos and beat your Blitz best.">
   <meta name="twitter:image" content="https://laser-mayhem.vercel.app/share-2-2.jpg">
   <title>Laser Mayhem</title>
   <link rel="icon" href="/mark.svg">
@@ -86,7 +86,7 @@
     <source media="(max-aspect-ratio:4/5)" srcset="/boardwalk-tall.webp">
     <img src="/boardwalk.webp" fetchpriority="high" alt="">
   </picture>
-  <button id="version"><svg><use href="#book"/></svg> Changelog <strong>v2.4.0</strong></button>
+  <button id="version"><svg><use href="#book"/></svg> Changelog <strong>v2.5.0</strong></button>
   <div class="menu">
     <h1><img src="/logo.svg" alt="Laser Mayhem" draggable="false"></h1>
     <div class="actions">
@@ -107,7 +107,7 @@
  <button id="fullscreen" class="square" aria-label="Fullscreen" title="Fullscreen"><svg><use href="#full"/></svg></button>
 </div>
 <section id="hud" hidden>
- <div id="impact"></div><div id="peck"></div>
+ <div id="impact"></div><div id="peck"></div><div id="flash"></div>
  <div id="stats">
   <div><svg><use href="#cube"/></svg><strong id="score">0</strong><small>Blocks</small></div>
   <div><svg><use href="#city"/></svg><strong id="count">0</strong><small id="cityTotal"></small></div>
@@ -145,6 +145,7 @@
    <button data-tool="4" hidden><kbd>5</kbd><svg><use href="#meteor"/></svg><span>Meteor</span></button>
    <button data-tool="5" hidden><kbd>6</kbd><svg><use href="#glove"/></svg><span>Grav glove</span></button>
    <button data-tool="6" hidden><kbd>7</kbd><svg><use href="#fist"/></svg><span>Haymaker</span></button>
+   <button data-tool="7" class="bijan" hidden><kbd>8</kbd><img src="/bijan-face.jpg" alt=""><span>Bijan Bazooka</span></button>
  </div>
  <button id="special" disabled><div></div><kbd>X</kbd><span>Mayhem</span><strong>0%</strong></button>
  <div id="hints"><kbd>F</kbd> Fly <kbd>T</kbd> Slow-mo <kbd>R</kbd> Rebuild <kbd>Esc</kbd> Pause</div>
@@ -209,7 +210,7 @@
    <div id="keys">
     <p>Move / sprint <span><kbd>WASD</kbd> <kbd>Shift</kbd></span></p>
     <p>Look / fire / zoom <span><kbd>Mouse</kbd> <kbd>Left</kbd> <kbd>Right</kbd></span></p>
-    <p>Switch tool <span><kbd>1–7</kbd> or <kbd>Wheel</kbd></span></p>
+    <p>Switch tool <span><kbd>1–8</kbd> or <kbd>Wheel</kbd></span></p>
     <p>Upgrade shop / city map <span><kbd>B</kbd> <kbd>Tab</kbd></span></p>
     <p>Worlds / orbital strike <span><kbd>N</kbd> <kbd>Q</kbd></span></p>
     <p>Climate <kbd>K</kbd></p>
@@ -223,7 +224,7 @@
     <p>Tap the tools to switch. Hold the arrow to boost. Tap Fly to hover, then look up or down as you move.</p>
     <p>Tap your cash for upgrades or the map to travel. Pause for slow motion or a fresh city.</p>
    </div>
-   <p class="note">Swing the grav glove down hard to shatter a wall against the street. Hold jump to climb out of craters. Charge the Haymaker by holding fire, then release. Punch down for a street flip.</p>
+   <p class="note">Swing the grav glove down hard to shatter a wall against the street. Hold jump to climb out of craters. Charge the Haymaker by holding fire, then release. Punch down for a street flip. The Bijan Bazooka on 8 fires one super nuke. Its wreckage pays nothing.</p>
    <p class="note">Sweep the laser across a floor to cut a tower in half. Break 2,500 blocks to unleash Mayhem. Keep wrecking without a pause to raise your cash multiplier. Chain 1,200 blocks to draw out UFOs. Clear the skies to earn an orbital strike.</p>
  </div>
  <div id="climateMenu"></div>

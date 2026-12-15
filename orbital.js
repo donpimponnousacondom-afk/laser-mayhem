@@ -2,6 +2,7 @@ import * as T from 'three'
 import {StrikeFX,boltPosition} from './strike.js'
 import {Invasion} from './invasion.js'
 import {Storm} from './storm.js'
+import {WRIST} from './rig.js'
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const {min,max,sin,cos,random}=Math
 const smooth=(a,b,t)=>T.MathUtils.smoothstep(t,a,b)
@@ -70,12 +71,12 @@ export class Orbital {
     g.windup=0;g.bore=null;g.input.tap=g.input.fire=false
     this.aiming=true
     g.ui.toast('')
-    g.ui.select(7)
+    g.ui.select(WRIST)
     g.ui.tip('')
   }
   targetMode(dt){
     const g=this.g,{camera,forward,city,input}=g
-    g.rig.update(dt,camera.aspect,7,0,0,g.speed,g.time,0)
+    g.rig.update(dt,camera.aspect,WRIST,0,0,g.speed,g.time,0)
     const d=city.trace(camera.position,forward,245)
     this.target.copy(camera.position).addScaledVector(forward,d>=245?92:d)
     this.target.y=.24

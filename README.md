@@ -1,8 +1,14 @@
-# Laser Mayhem v2.4.0
+# Laser Mayhem v2.5.0
 
 [Play Laser Mayhem](https://laser-mayhem.vercel.app/)
 
 An original first-person destruction sandbox for WebGL 2 browsers. The original 598 × 598 Mayhem Island has 203 buildings, 562,555 structural blocks and six districts. There is no health bar or ammo limit, and the only timer is the optional Blitz.
+
+## Bijan Bazooka
+
+Press **8** for the Bijan Bazooka. It holds a single super nuke, and every career starts with one loaded. The shell flies until it hits something or its 4-second fuse runs out. A white flash and a short slow motion follow, then a shockwave rolls 600 metres across the island. Buildings within 170 metres of ground zero vanish. Those within 400 metres are cut to stumps, and the outer ring loses its upper floors. A mushroom cloud rises over the ruins, and the gulls go with their nests.
+
+Nothing the nuke destroys pays cash or counts toward contracts, trophies, the chain, the Mayhem meter or the orbital signal. A nuked city earns no district keys until it is rebuilt. A new shell costs $15,000 in the shop, and the tube holds one at a time. The bazooka is banned from Blitz and left out of the scroll wheel so a scroll can't arm it by accident.
 
 ## Wrecking Crew
 
@@ -58,8 +64,9 @@ The black hole gathers nearby pieces and flings them outward. Each 2,500 broken 
 | Laser, RPG, black hole | 1, 2, 3 |
 | Buzzsaw, meteor, grav glove | 4, 5, 6 after purchase |
 | Haymaker | 7 after a district unlock |
+| Bijan Bazooka | 8 while a shell is loaded |
 | Climate | K |
-| Cycle unlocked tools | Scroll wheel |
+| Cycle unlocked tools except the bazooka | Scroll wheel |
 | Shop and city map | B and Tab |
 | Worlds and share links | N |
 | Raise or lower the orbital terminal | Q |
@@ -122,7 +129,7 @@ For the static production build, run `npm run build` and serve `dist/`. Use `npm
 - Structural pieces of at least eight cells stay in the scene until destroyed, lost at sea or reset. Loose debris uses a pool of up to 13,000 instances, a spatial hash for approximate impacts and a height field for settling. These small particles expire or get recycled. The terrain has one-metre cells and a maximum depth of 16 metres. The seawall, transit gates, distant scenery and starting platform are fixed. The physics are tuned for arcade play.
 - `seeds.js` and `islands.js` handle world addresses, island transitions and structural snapshots. `orbital.js` coordinates `invasion.js`, `storm.js` and `strike.js`.
 - `terrain.js` cuts the surface and builds crater meshes. `ground-physics.js` rebuilds colliders for altered tiles. `clears.js` tracks district rewards. `light.js` combines the island forecast, weather choices and invasion effects.
-- `chain.js`, `contracts.js` and `trophies.js` drive the chain multiplier, paid jobs and lifetime goals. `payloads.js` runs the carpet bomb, the twister and cluster bomblets. `crew.js` draws their HUD, the Blitz scorecard and the trophy cabinet.
+- `chain.js`, `contracts.js` and `trophies.js` drive the chain multiplier, paid jobs and lifetime goals. `payloads.js` runs the carpet bomb, the twister and cluster bomblets. `nuke.js` flies the super nuke and spreads its shockwave over several frames. `crew.js` draws their HUD, the Blitz scorecard and the trophy cabinet.
 - `world.js` and `powers.js` coordinate movement and tools. `rig.js`, `effects.js`, `ordnance.js`, `birds.js` and `duck.js` generate their visuals. `main.js`, `career.js` and `map.js` handle controls, progression and navigation.
 - `audio.js` plays four locally bundled banks of 93 cues with varied takes, distance filtering, stereo position, street reflections and compression. [Sound sources and credits](CREDITS.md).
 - The wide and portrait covers have their own illustrations and share a custom SVG wordmark. Lilita One, Kalam, Barlow and Barlow Condensed are served locally from Fontsource.
@@ -130,7 +137,7 @@ For the static production build, run `npm run build` and serve `dist/`. Use `npm
 
 ## Verification
 
-`npm test` checks the map, structural connectivity, district unlocks, terrain excavation, hard and soft landings, weather selection, impact fractures, rotated ray hits, recutting, swinging and throwing fallen sections, total demolition, rebuilding, bird encounters, purchases, movement upgrades, weapon mods, Mayhem payloads, chain tiers, contracts, trophies, Blitz scoring, local saves, seeded layouts, island restoration, UFO encounters, strike rewards and release metadata.
+`npm test` checks the map, structural connectivity, district unlocks, terrain excavation, hard and soft landings, weather selection, impact fractures, rotated ray hits, recutting, swinging and throwing fallen sections, total demolition, rebuilding, bird encounters, purchases, movement upgrades, weapon mods, Mayhem payloads, chain tiers, contracts, trophies, Blitz scoring, the super nuke and its unpaid fallout, local saves, seeded layouts, island restoration, UFO encounters, strike rewards and release metadata.
 
 ## Releasing an update
 
