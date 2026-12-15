@@ -32,6 +32,32 @@ const districts=[
    [0x41e1bb,0xe3e4ed,0x3e4666,0x292848,0x8389b6,0xffb169],
    [0xfe9758,0xffe4cb,0x4d3868,0x382746,0x9689a7,0xe6a6d9]]
 ]
+// Each island gets an extra collection of trim, stone, panes, ironwork,
+// stucco and interior bulbs. Mix with local district stock so a coastal
+// block and a foundry still feel related on the same island.
+const stock=[
+  [0xfe6852,0xffdbc2,0x263e65,0x642e47,0xff974b,0xffcd6d],
+  [0x00b499,0xe0fff0,0x165062,0x26314f,0x56caac,0xffce81],
+  [0x545acf,0xf5ebff,0x373d7a,0x351e55,0xad83dd,0xffb5c7],
+  [0xfb3870,0xffe6db,0x403452,0x5e2044,0xf68193,0xffca69],
+  [0xdbae2b,0xfdf7c2,0x253f65,0x31334a,0xdd9759,0xffb860],
+  [0x1767b3,0xeaf9ff,0x194462,0x102e45,0x73c0dc,0xffc882],
+  [0x78a633,0xfaf0bc,0x24414a,0x263851,0xa6c982,0xffb28a],
+  [0xbf432c,0xffedc4,0x374555,0x43344f,0xce7355,0xffcd93]
+]
+function blend(a,b,t){
+  const c=n=>Math.round((a>>>n&255)*(1-t)+(b>>>n&255)*t)
+  return c(16)<<16|c(8)<<8|c(0)
+}
+function islandStock(local,area,key,seed){
+  if(!seed)return local
+  const roll=(seed^(seed>>>11)^Math.imul(seed,0x5878319))>>>0
+  const family=(roll>>>14)%8,variant=(key>>>24)%5
+  const batch=stock[(family+(variant>=3?1+area:0))%8]
+  const panel=stock[(family+3+area*3)%8]
+  return local.map((color,i)=>blend(color,variant===2&&i===0?panel[0]:batch[i],
+    variant===0?.12:i===0||i===4?.8:.66))
+}
 const accents=new Set([
   0x00b2c7,0xf5ab33,0xff7965,0x5577db,0x80e4ce,0xbd82e2,
   0x378c78,0xb03c36,0x40668d,0xc57739,0x4a6179,0xac5f47,
@@ -82,7 +108,7 @@ export function paintFacade(id,seed,name,a,cells){
   const key=(Math.imul(id+17,0x4fd461d3)^seed^Math.imul(seed>>>3,0x8fa6dc21))>>>0
   let pick=!seed&&id<15?classics[id]:(key>>>12)%swatches.length
   if(kind==='Titan')pick=0
-  const p=swatches[pick], [,,window,,,lit]=p
+  const p=islandStock(swatches[pick],area,key,seed), [,,window,,,lit]=p
   const crown=name==='Crown Plaza',flamingo=name==='Flamingo'
   const cache=new Map()
   const themeLight=kind==='Lighthouse'||kind==='Hangar'||kind==='Saucer'||kind==='Control'
@@ -125,8 +151,126 @@ export function paintFacade(id,seed,name,a,cells){
     }
     a[i]=color|g
   }
-  return signwork(id,seed,kind,a,area,key)
+  const marks=signwork(id,seed,kind,a,area,key)
+  // Room occupancy and the building's tube colour belong to the original
+  // blueprint so they stay fixed on a wall when it breaks away and spins.
+  const hue=!seed&&id<10?[1,0,2,6,5,4,2,3,7,5][id]:Math.imul(key^(key>>>16),0x6ab8e611)>>>29
+  marks.lights={key,hue,pitch,top:Math.floor(cells[cells.length-1]/529),crown,entranceBand}
+  return marks
 }
+
+
+// A six-bit material + accent index. Near meshes carry it in a fourth
+// panel byte. Distant buildings use the spare alpha above their cutout.
+export function lightCode(c,x,y,z,marks,a,i){
+  const lot=marks?.lights
+  if(!lot)return 0
+  const {hue,key,pitch,top,crown,entranceBand}=lot
+  const u=Math.min(Math.abs(x),Math.abs(z))
+  if(c&0x1000000){
+    const floor=Math.floor(Math.max(0,y-(entranceBand?1:0))/pitch)
+    const room=Math.floor(((Math.abs(z)>=Math.abs(x)?x:z)+10)/3)
+    const roll=Math.imul(key^(floor*107+room*5281+(Math.abs(z)<Math.abs(x)?1229:0)),0x4abdebbd)>>>24
+    if(y<3)return 32+hue
+    if((c>>16&255)>200||roll<41)return 8+hue
+    if(roll<79)return 16+((hue+3)&7)
+    return 24+hue
+  }
+  if(crown){
+    if(y===36||y===48||y===56||y>59)return 40+2
+    if(y>7&&(u===2||u===6))return 48+hue
+  }
+  const edge=Math.max(Math.abs(x),Math.abs(z))
+  if(edge>2&&(y===top||y===top-2||y===3||y>6&&(y% (pitch*3))===0))
+    return 40+((hue+(y===3||y===top-2?3:0))&7)
+  if(edge>=5&&u===edge-1&&y>=3)return 48+hue
+  // Spill the colour of the nearest actual pane onto its lintel and
+  // sill. Once cut from a room a shard no longer casts a phantom glow.
+  const side=a[i+529]&0x1000000?1:a[i-529]&0x1000000?-1:0
+  if(side){
+    const bulb=lightCode(a[i+529*side],x,y+side,z,marks)
+    return 64+((bulb>>3)-1)*16+(side<0?8:0)+(bulb&7)
+  }
+  return hue
+}
+
+export const cityLight={value:new T.Vector2()}
+// Night windows and neon tubes on the same inked surface, repeated on the
+// low-resolution atlas so the city stays lit all the way to the horizon.
+export const lamps=`
+uniform vec2 cityLight;
+vec3 tubeTint(float n){
+  if(n<.5)return vec3(1.,.017,.29);
+  if(n<1.5)return vec3(.01,.84,1.);
+  if(n<2.5)return vec3(1.,.24,.018);
+  if(n<3.5)return vec3(.16,.27,1.);
+  if(n<4.5)return vec3(1.,.062,.103);
+  if(n<5.5)return vec3(.026,1.,.59);
+  if(n<6.5)return vec3(.66,.043,1.);
+  return vec3(1.,.55,.055);
+}
+vec3 afterDark(vec3 lit,vec3 paint,vec2 cell,float code,bool farView){
+  float kind=floor(code*.125);
+  vec3 tube=tubeTint(mod(code,8.));
+  bool neon=cityLight.x>2.5;
+  float wet=cityLight.y;
+  vec2 edge=min(cell,1.-cell);
+  float inset=min(edge.x,edge.y);
+  float blur=clamp(fwidth(cell.y)*.5,.008,.28);
+  if(kind==7.){
+    if(farView)return paint*.4+(neon?tube:vec3(1.,.51,.19))*.56;
+    float glyph=smoothstep(.15,.55,dot(lit,vec3(.31,.57,.12)));
+    vec3 paper=neon?mix(lit*.28+tube*.08,lit*.65+tube*.91,glyph):lit*(.7+1.4*glyph);
+    return paper;
+  }
+  vec3 blue=vec3(.004,.009,.038);
+  vec3 wall=lit*(neon?vec3(.41,.44,.53):vec3(.62,.72,.91))+blue;
+  if(kind>=8.){
+    float source=floor((kind-8.)*.5);
+    float d=mod(kind,2.)<.5?1.-cell.y:cell.y;
+    float spill=farView?.15:(1.-d)*(1.-d)*(1.-d);
+    vec3 fill=source==1.?vec3(.067,.157,.285):vec3(.315,.12,.021);
+    float gain=source==2.?(neon?.24:0.):1.;
+    return wall+spill*gain*(neon?tube*.39:fill)*(1.+wet*.22);
+  }
+  if(kind>0.&&kind<5.){
+    float gleam=smoothstep(.15,1.,cell.y);
+    float frame=smoothstep(.044-blur,.044+blur,inset);
+    vec3 pane=vec3(.008,.025,.085)+lit*.16;
+    if(neon){
+      float glow=kind==1.?.43:kind==2.?.51:kind==4.?.86:.044;
+      pane+=tube*glow*(.59+.66*gleam);
+      float strip=1.-smoothstep(.056-blur,.056+blur,abs(cell.y-.86));
+      pane+=tube*(.13*gleam+.51*strip)+strip*vec3(.09,.07,.08);
+    }else{
+      if(kind==1.)pane=vec3(1.05,.44,.103);
+      if(kind==2.)pane=vec3(.256,.605,.83);
+      if(kind==4.)pane=vec3(1.14,.596,.184);
+      pane*=.65+.54*gleam;
+      pane+=vec3(.094,.067,.042)*step(.77,cell.y);
+      // A transom and the shadow from the lower sash.
+      if(!farView){
+        pane*=1.-.26*(1.-smoothstep(.007,.03+blur,abs(cell.y-.78)));
+        pane*=mix(.67,1.,smoothstep(.08,.27,cell.y));
+      }
+    }
+    return pane*(farView?.81:mix(.22,1.,frame))*(1.+wet*.14);
+  }
+  if(kind==5.||kind==6.){
+    float d=abs((kind==5.?cell.y:cell.x)-.5);
+    float halo=1.-smoothstep(.025,.52,d);
+    float line=1.-smoothstep(.104-blur,.104+blur,d);
+    if(farView){line=.22;halo=.47;}
+    if(neon){
+      wall+=tube*(.044+.285*halo+line*(.97+.19*wet));
+      wall+=vec3(.31,.28,.36)*line;
+    }else if(kind==5.){
+      wall+=vec3(.255,.108,.023)*(.116+.32*halo+.64*line);
+    }
+  }
+  return wall;
+}
+`
 
 
 // A single shared sign sheet. Rects are expressed in quarter-resolution

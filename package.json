@@ -1,6 +1,6 @@
 {
   "name": "laser-mayhem",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "A free-roaming voxel destruction sandbox across six districts with persistent structural debris.",
   "type": "module",

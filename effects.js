@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {ImpactFX} from './impact-fx.js'
 
 // Effects are authored in display colour, like a small sprite atlas. The batches
 // use premultiplied alpha so an emissive fringe and a solid core can share a draw.
@@ -317,6 +318,7 @@ export class Effects {
     this.puff=new Pool(720)
     this.spark=new Pool(1400)
     this.burst=new Pool(32)
+    this.impacts=new ImpactFX(this,scene,Batch,Pool,plane)
     this.light=new T.PointLight(0xff9a5c,0,30,2)
     this.light.castShadow=false
     scene.add(this.light)
@@ -330,6 +332,7 @@ export class Effects {
 
   reset(){
     this.puff.clear(); this.spark.clear(); this.burst.clear()
+    this.impacts.reset()
     this.on=false
     this.light.intensity=0
     this.pending=0
@@ -393,8 +396,17 @@ export class Effects {
     this._illuminate(to,31*k,10,0x28ffd6)
   }
 
-  well(point,radius,age01){
+  punch(origin,direction,distance,scale){
+    this.impacts.punch(origin,direction,distance,scale)
+  }
+
+  slam(point,radius,axis){
+    this.impacts.slam(point,radius,axis)
+  }
+
+  well(point,radius,age01,mega=false){
     const t=clamp(age01)
+    if(mega)return this.impacts.well(point,radius,t)
     const r=radius*(.75+.067*Math.sin(16*t))*Math.min(1,.1+t*6, .05+(1-t)*9)
     const {x,y,z}=point
     this.fields.put(x,y,z,r,.61,.23,1,.96,t,1,.25+.23*Math.sin(t*5),1)
@@ -480,7 +492,7 @@ export class Effects {
       const travel=1-Math.exp(-t*(p.mode===1?3.9:6.7))
       const x=p.x+p.vx*travel+.37*t*t
       const z=p.z+p.vz*travel
-      const y=Math.max(.12,p.y+p.vy*travel+t*t*p.drift*(p.mode===1?1.05:2.17))
+      const y=Math.max(Math.min(.12,p.y),p.y+p.vy*travel+t*t*p.drift*(p.mode===1?1.05:2.17))
       const dist2=(eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2
       const view=clamp((dist2-.55)/(1.1+p.r*p.r*1.6))
       if (view<=0) continue
@@ -525,7 +537,7 @@ export class Effects {
       const reach=(1-v)/p.drag
       const gravity=p.tint===2?3:12.5
       const x=p.x+p.vx*reach, z=p.z+p.vz*reach, y=p.y+p.vy*reach-gravity*t*t
-      if(y<-.22){ p.life=0; continue }
+      if(y<Math.min(-.22,p.y-.26)){ p.life=0; continue }
       const dist2=(eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2
       if(dist2<.15) continue
       const width=(1.52*p.r+.00115*Math.sqrt(dist2))*(1-.59*u)
@@ -584,6 +596,7 @@ export class Effects {
   update(dt,time,camera) {
     this.uniforms.clock.value=time
     this.time+=dt
+    this.impacts.update(dt,camera.position)
     const eye=camera.position
     if(this.on)this._beam(camera,time)
     this.on=false

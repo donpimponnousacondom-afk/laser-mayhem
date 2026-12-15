@@ -1,4 +1,5 @@
-import {firmament} from './sky.js';
+import {Terrain} from './terrain.js';
+import {firmament,skyPalette} from './sky.js';
 import * as T from 'three';
 import {lots,parks,districtAt} from './layout.js';
 
@@ -258,13 +259,64 @@ function murals(scene,rand) {
   stamps.name='Promenade murals';
   stamps.receiveShadow=true;
   scene.add(stamps);
+  return stamps.material;
 }
 
-function ocean(scene) {
+// The same weather signal that darkens the sea wets the asphalt. A shallow
+// grazing angle catches coloured glints in broken strokes across the lane.
+function wetStreets(material,sky,weather,clock){
+  const cutRoad=material.onBeforeCompile
+  material.onBeforeCompile=s=>{
+    cutRoad(s)
+    Object.assign(s.uniforms,{weather,theme:sky.theme,sunAxis:sky.sunAxis,uTime:clock})
+    s.fragmentShader=`
+      uniform vec3 weather,sunAxis;
+      uniform float theme,uTime;
+      float wetHash(vec2 p){
+        vec3 q=fract(p.xyx*vec3(.11369,.13787,.17331));
+        q+=dot(q,q.yzx+19.19);
+        return fract((q.x+q.y)*q.z);
+      }
+    `+s.fragmentShader.replace('#include <opaque_fragment>',`
+      if(weather.x>.001){
+        vec2 point=(streetUV-.5)*576.;
+        vec3 view=vec3(point.x,-.08,point.y)-cameraPosition;
+        vec3 ray=normalize(view*vec3(1.,-1.,1.));
+        vec2 lane=mod(point+18.,36.)-18.;
+        vec2 tracks=abs(lane.x)<abs(lane.y)?point:point.yx;
+        float fleck=wetHash(floor(tracks*vec2(1.7,23.)));
+        float run=wetHash(floor(tracks*vec2(3.2,.87)));
+        float wet=smoothstep(.02,.60,weather.x)*(1.-smoothstep(68.,148.,length(view)));
+        float pools=smoothstep(.22,.38,fleck*.21+run*.26+.22*sin(point.y*.84+point.x*.62));
+        float angle=1.-smoothstep(.0,.83,abs(ray.y));
+        pools=mix(pools,.31,smoothstep(20.,50.,length(view)));
+        float gleam=pow(max(0.,dot(ray,sunAxis)),36.)*(1.-.78*weather.x);
+        vec3 shine=vec3(.26,.41,.62);
+        if(theme>1.5){
+          float offset=tracks.x+2.7*sin(tracks.y*.152);
+          float warmth=fract(offset*.137+run*.018);
+          shine=mix(vec3(.015,.42,.68),vec3(.79,.055,.34),smoothstep(.40,.58,warmth));
+          if(theme<2.5)shine=mix(vec3(.12,.22,.46),vec3(.75,.35,.12),step(.74,warmth));
+        }
+        outgoingLight*=1.-wet*(.21+.18*pools);
+        outgoingLight+=shine*wet*angle*(.09+.38*pools+.24*step(.91,fleck));
+        outgoingLight+=vec3(.57,.72,.91)*wet*gleam*(.12+fleck);
+        vec2 rain=point*1.74;
+        vec2 jitter=vec2(wetHash(floor(rain)),wetHash(floor(rain)+796.));
+        float age=fract(uTime*2.7+jitter.x);
+        float ring=abs(length(fract(rain)-.33-jitter*.34)-(.052+age*.26));
+        float ripple=(1.-smoothstep(.029,.044,ring))*(1.-age);
+        outgoingLight+=wet*ripple*.11*(1.-smoothstep(6.,17.,length(view)));
+      }
+      #include <opaque_fragment>`)
+  }
+}
+
+function ocean(scene,sky) {
   const clock={value:0};
   const geometry=new T.PlaneGeometry(1910,1910,52,52).rotateX(-Math.PI/2);
   const sea = new T.Mesh(geometry,new T.ShaderMaterial({
-    uniforms:{uTime:clock,weather:{value:new T.Vector3()}},
+    uniforms:{uTime:clock,weather:{value:new T.Vector3()},...sky},
     vertexShader:`
       uniform float uTime;
       varying vec3 vWorld;
@@ -277,7 +329,10 @@ function ocean(scene) {
     fragmentShader:`
       varying vec3 vWorld;
       uniform float uTime;
-      uniform vec3 weather;
+      uniform vec3 weather,sunAxis,horizon;
+      uniform vec2 mist;
+      uniform float theme;
+      uniform vec4 drift;
       float hash(vec2 p) {
         vec3 p3=fract(vec3(p.xyx)*.1031);
         p3+=dot(p3,p3.yzx+33.33);
@@ -291,6 +346,7 @@ function ocean(scene) {
       }
       void main(){
         vec2 p=vWorld.xz;
+        if(max(abs(p.x),abs(p.y))<298.) discard;
         vec3 d=normalize(vWorld-cameraPosition);
         float t=uTime;
         float range=length(vWorld-cameraPosition);
@@ -300,27 +356,51 @@ function ocean(scene) {
         float w=ripple(p*vec2(.12,.26)+vec2(-.18*t,-.26*t));
         float u=ripple(p*vec2(.67,1.9)+vec2(-.25*t,t));
         float far=smoothstep(.0,83.,sand+5.*w);
-        vec3 color=mix(vec3(.081,.756,.502),vec3(.021,.235,.307),far);
+        vec3 shoal=vec3(.081,.756,.502),deepWater=vec3(.021,.235,.307);
+        vec3 spray=vec3(.98,.94,.717),reflection=vec3(1.,.72,.24);
+        if(theme>2.5){
+          shoal=vec3(.036,.395,.624);deepWater=vec3(.097,.024,.289);
+          spray=vec3(.181,.859,1.);reflection=vec3(1.,.049,.335);
+        }else if(theme>1.5){
+          shoal=vec3(.014,.166,.291);deepWater=vec3(.008,.023,.124);
+          spray=vec3(.131,.573,.772);reflection=vec3(.586,.877,1.);
+        }else if(theme>.5){
+          shoal=vec3(.039,.849,.763);deepWater=vec3(.015,.237,.553);
+          spray=vec3(.91,.993,1.);reflection=vec3(1.,.981,.817);
+        }
+        vec3 color=mix(shoal,deepWater,far);
+        color*=vec3(1.+.14*drift.x,1.+.15*drift.z,1.-.14*drift.z);
         color*=.89 + .08*floor(w*4.);
         color+=.033*step(.63,r);
         float sf=sand+.57*w+.36*r;
         float foam=(1.-smoothstep(1.1,1.33,sf+sin(t*1.7)*.32))+.5*(1.-smoothstep(.13,.25,abs(sf-2.-sin(t*1.9)*.3)));
-        color=mix(color,vec3(.98,.94,.717),clamp(foam*(.35+u),0.,1.));
-        float sun=max(0.,dot(d,normalize(vec3(-119.,-86.,-200.))));
+        color=mix(color,spray,clamp(foam*(.35+u),0.,1.));
+        float sun=max(0.,dot(d,sunAxis*vec3(1.,-1.,1.)));
         float light=pow(sun,28.);
         // A broken path of sun on water. Wider swells catch long, flat
         // strokes of gold and scattered ivory glints near the shoreline.
-        float ref=dot(d.xz,normalize(vec2(-119.,-200.)))/max(.001,length(d.xz));
+        float ref=dot(d.xz,normalize(sunAxis.xz))/max(.001,length(d.xz));
         float glare=smoothstep(.86,1.,ref)*(1.-smoothstep(.32,.98,-d.y));
         float flecks=r*.33+u*.44+w*.23;
         float bars=ripple(vec2(dot(p,vec2(.86,-.51))*.07,dot(p,vec2(.51,.86))*.85+t*.5));
         float trail=smoothstep(.87,.91,bars*.56+glare*.52+flecks*.13);
         float glints=smoothstep(.76,.82,flecks+.09*light);
-        color+=vec3(.71,.55,.3)*(.24*light+.17*glare);
-        color=mix(color,vec3(1.,.72,.24),.83*trail);
-        color+=vec3(.95,.83,.68)*(glints+.62*smoothstep(.63,.77,bars)*trail);
-        vec3 hazeDay=vec3(1.,.552,.351);
-        color=mix(color,hazeDay,smoothstep(87.,372.,range));
+        color+=reflection*(.19*light+.14*glare);
+        color=mix(color,reflection,.83*trail);
+        color+=mix(vec3(1.),reflection,.42)*(glints+.62*smoothstep(.63,.77,bars)*trail);
+        if(theme>2.5){
+          // Broad magenta trail broken into bars by the crests.
+          color+=vec3(.58,.013,.26)*glare*step(.41,bars);
+          float lines=fract((p.x+p.y*.23)*.148+u*.16+t*.31);
+          color+=vec3(.28,.023,.19)*step(.915,lines)*step(.45,w);
+        }else if(theme>1.5){
+          color+=vec3(.031,.126,.255)*glare*step(.42,bars);
+          color+=vec3(.03,.287,.366)*step(.76,w)*step(.54,r);
+        }else if(theme>.5){
+          color+=vec3(.58,.61,.56)*smoothstep(.76,.80,flecks+.06*glare);
+        }
+        float veil=dot(mist,vec2(.37,.73));
+        color=mix(color,horizon,smoothstep(87.-veil*96.,372.-veil*334.,range));
         if(weather.x>0.){
           vec3 haze=vec3(.136,.172,.34)+weather.y*vec3(.1,.124,.188);
           vec3 sea=color*vec3(.12,.22,.38)+weather.y*vec3(.08,.14,.24);
@@ -439,8 +519,10 @@ export function makeIsland(scene, islandSeed=0, palette=0) {
     return mesh;
   }
 
-  const {uTime:clock}=ocean(scene);
-  firmament(scene,clock);
+  const terrain=new Terrain(scene);
+  const {uniforms:sky,setSky}=skyPalette(islandSeed);
+  const {uTime:clock,weather}=ocean(scene,sky);
+  firmament(scene,clock,sky);
 
   // Keeping the original 36 m UV phase locks the old centre to the new avenues.
   const asphalt=streetTile(true,rand), paving=streetTile(false,rand);
@@ -450,12 +532,14 @@ export function makeIsland(scene, islandSeed=0, palette=0) {
   const floor=new T.PlaneGeometry(587,587).rotateX(-Math.PI/2);
   const uv=floor.getAttribute('uv');
   for(let i=0;i<uv.count;i++) uv.setXY(i,.5+(uv.getX(i)-.5)*587/36,.5+(uv.getY(i)-.5)*587/36);
-  const roads=new T.Mesh(floor,asphalt);
+  const roads=new T.Mesh(floor,terrain.clip(asphalt));
+  wetStreets(asphalt,sky,weather,clock);
+  asphalt.addEventListener('dispose',()=>terrain.soil.dispose());
   roads.name='Beach boulevard';
   roads.position.y=-.08;
   roads.receiveShadow=true;
   scene.add(roads);
-  murals(scene,rand);
+  terrain.clip(murals(scene,rand));
   seed=blockSeed;
 
   const tilePositions=[], tileUV=[], tileColor=[], parkPositions=[], parkUV=[];
@@ -499,7 +583,7 @@ export function makeIsland(scene, islandSeed=0, palette=0) {
       material.vertexColors=true;
     }
     geometry.computeVertexNormals();
-    const mesh=new T.Mesh(geometry,material);
+    const mesh=new T.Mesh(geometry,terrain.clip(material));
     mesh.name=name;
     mesh.receiveShadow=true;
     scene.add(mesh);
@@ -1007,6 +1091,7 @@ export function makeIsland(scene, islandSeed=0, palette=0) {
           gl_FragColor=vec4(.14,.02,.16,opacity*(1.-smoothstep(.0,.72,d)));
         }`
     }),props.length);
+  terrain.clip(contact.material);
   contact.name='Contact shading';
   function contactShadow(o) {
     let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
@@ -1113,7 +1198,30 @@ export function makeIsland(scene, islandSeed=0, palette=0) {
     contact.instanceMatrix.needsUpdate=true;
     dirty.clear();
   }
+  // A cut can reach the base of a prop from below, missing the prop
+  // itself. Retire unsupported scenery rather than leave it floating.
+  terrain.onDig=(x,z,r)=>{
+    const hiX=bin(x+r),hiZ=bin(z+r);
+    for(let i=bin(x-r);i<=hiX;i++) for(let j=bin(z-r);j<=hiZ;j++) for(const o of bins[i+j*34]){
+      if(o.dead||x+r<o.x0||x-r>o.x1||z+r<o.z0||z-r>o.z1)continue;
+      let supported=false;
+      for(const b of o.parts){
+        if(b.y-b.h*.5>o.y0+.13)continue;
+        if(!terrain.heightAt(b.x,b.z)||!terrain.heightAt(b.x-b.w*.42,b.z-b.d*.42)||
+           !terrain.heightAt(b.x+b.w*.42,b.z+b.d*.42)){
+          supported=true;
+          break;
+        }
+      }
+      if(supported)continue;
+      o.dead=true;
+      contact.setMatrixAt(o.index,temp.makeScale(0,0,0));
+      dirty.add(o.sector);
+    }
+    flush();
+  };
   function reset() {
+    terrain.reset();
     for(const o of props) if(o.dead) {
       contactShadow(o);
       o.dead=false;
@@ -1223,11 +1331,20 @@ export function makeIsland(scene, islandSeed=0, palette=0) {
     }
     return closest;
   }
-  function heightAt(x,z) {
+  function heightAt(x,z,radius=0) {
     const size=Math.max(Math.abs(x),Math.abs(z));
     if(size>=293.5 && size<305 && Math.min(Math.abs(x),Math.abs(z))<5.4) return .08;
     if(size>299) return -2.65;
     if(size>293.5) return 0;
+    if(terrain.count){
+      const h=terrain.heightAt(x,z);
+      if(h<0){
+        if(!radius)return h;
+        const r=radius;
+        return Math.max(h,terrain.heightAt(x-r,z-r),terrain.heightAt(x+r,z-r),
+          terrain.heightAt(x-r,z+r),terrain.heightAt(x+r,z+r));
+      }
+    }
     return Math.abs(x-Math.round(x/36)*36)<5.5||Math.abs(z-Math.round(z/36)*36)<5.5?-.08:0;
   }
   // Distant green tablelands. A broad terraced silhouette breaks up the
@@ -1289,6 +1406,7 @@ export function makeIsland(scene, islandSeed=0, palette=0) {
     birds.setMatrixAt(wingPart++,temp);
   }
   function update(dt,time,camera) {
+    terrain.flush();
     clock.value=time;
     const eye=camera?.position || camera || {x:8,y:23,z:69};
     const altitude=eye.y || 0;
@@ -1330,5 +1448,5 @@ export function makeIsland(scene, islandSeed=0, palette=0) {
     birds.instanceMatrix.needsUpdate=!!wingPart;
   }
   update(0,0);
-  return {update,heightAt,damage,propContact,blocked,raycast,reset,snapshot,restore};
+  return {terrain,setSky,update,heightAt,damage,propContact,blocked,raycast,reset,snapshot,restore};
 }

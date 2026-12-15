@@ -1,6 +1,6 @@
 # Laser Mayhem sound credits
 
-The 85 cues in `sounds/mix.mp3`, `sounds/gear.mp3` and `sounds/storm.mp3` use [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) sources. The game combines field recordings, Foley and designed effects. The sounds were cut, layered, retuned, filtered and mixed into new effects for this game.
+The 93 cues in `sounds/mix.mp3`, `sounds/gear.mp3`, `sounds/storm.mp3` and `sounds/rumble.mp3` use [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) sources. The game combines field recordings, Foley and designed effects. The sounds were cut, layered, retuned, filtered and mixed into new effects for this game.
 
 ## Demolition and energy
 
@@ -49,3 +49,11 @@ The 85 cues in `sounds/mix.mp3`, `sounds/gear.mp3` and `sounds/storm.mp3` use [C
 - The saucer pass combines [giddster’s launch](https://freesound.org/people/giddster/sounds/805682/) and [stewdio2003’s flyby](https://freesound.org/people/stewdio2003/sounds/238370/). [Vrymaa’s frozen lake fractures](https://freesound.org/people/Vrymaa/sounds/737896/) and [craigsmith’s Tesla coil recording](https://freesound.org/people/craigsmith/sounds/675760/) give the shields their snap.
 - The wristband’s servos combine [JoontheFloof’s motor](https://freesound.org/people/JoontheFloof/sounds/740243/) and [harrisonlace’s vacuum cleaner](https://freesound.org/people/harrisonlace/sounds/875419/).
 - The orbital impact layers [craigsmith’s stone hitting stone](https://freesound.org/people/craigsmith/sounds/675741/), [solippsound’s cracking creek ice](https://freesound.org/people/solippsound/sounds/837154/), [blaukreuz’s rock avalanche](https://freesound.org/people/blaukreuz/sounds/162669/) and [CHallSmith’s earthquake rumble](https://freesound.org/people/CHallSmith/sounds/870682/). It uses no explosion samples.
+
+## Haymaker, ground slams and the supermassive black hole
+
+Eight new mixes reuse the CC0 sources credited above.
+
+- DigPro120’s umbrella, Peter Brucker’s towel and Kenney’s punch recordings give the Haymaker its swing and thump. Ice fractures and thunder follow the hit.
+- Each ground slam combines one of three stone impacts by craigsmith with rubberduck’s breaking rocks, lentikula’s earth impacts, recorded gravel and earthquake rumble.
+- The black hole pulls reversed rock slides, turbine noise and ice cracks into a tightening spiral. The collapse combines cracking ice, a falling flyby, a punch and rolling thunder.

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {lamps,cityLight,lightCode} from './facade.js'
 
 // Each lot owns four 21 × 86 façade views and a 21 × 21 roof view.
 // 24 lots per row × 11 rows; roofs fit in the remaining 78 atlas rows.
@@ -12,6 +13,17 @@ atlas.colorSpace=T.SRGBColorSpace
 atlas.magFilter=atlas.minFilter=T.NearestFilter
 atlas.generateMipmaps=false
 export const lodMaterial=new T.MeshLambertMaterial({map:atlas,alphaTest:.5})
+
+lodMaterial.onBeforeCompile=s=>{
+  s.uniforms.cityLight=cityLight
+  s.fragmentShader=lamps+s.fragmentShader.replace('#include <opaque_fragment>',`
+    if(cityLight.x>=2.){
+      float code=floor(diffuseColor.a*255.+.5)-128.;
+      vec2 cell=fract(vMapUv*vec2(2048.,1024.));
+      outgoingLight=afterDark(outgoingLight,diffuseColor.rgb,cell,code,true);
+    }
+    #include <opaque_fragment>`)
+}
 
 // Reused scratch space for all lots. Depth is one-based, so zero means sky.
 const colors=new Uint32Array(F*4+S*S)
@@ -54,8 +66,9 @@ function paint(x0,y0,rx,ry,top){
         const red=floor(min(255,((c>>16&255)+g*12)*shade))
         const green=floor(min(255,((c>>8&255)+g*14)*shade))
         const blue=floor(min(255,((c&255)+g*8)*shade))
-        if(!changed&&red===pixels[k]&&green===pixels[k+1]&&blue===pixels[k+2]&&pixels[k+3])continue
-        pixels[k]=red;pixels[k+1]=green;pixels[k+2]=blue;pixels[k+3]=255
+        const alpha=128+(c>>>25)
+        if(!changed&&red===pixels[k]&&green===pixels[k+1]&&blue===pixels[k+2]&&pixels[k+3]===alpha)continue
+        pixels[k]=red;pixels[k+1]=green;pixels[k+2]=blue;pixels[k+3]=alpha
         changed=true
       }
     }
@@ -69,9 +82,10 @@ export function proxy(a,indices,id,marks){
   depth.fill(0);hull.fill(-100)
   let minX=S,minZ=S,minY=H,maxX=-1,maxY=-1,maxZ=-1
   for(let j=0;j<indices.length;j++){
-    const i=indices[j], c=a[i]
-    if(!c)continue
+    const i=indices[j], color=a[i]
+    if(!color)continue
     const x=i%W-1, z=floor(i/W)%W-1, y=floor(i/P)
+    const c=color|(lightCode(color,x-10,y,z-10,marks,a,i)<<25)
     minX=min(x,minX);minY=min(y,minY);minZ=min(z,minZ)
     maxX=max(x,maxX);maxY=max(y,maxY);maxZ=max(z,maxZ)
     const col=y*S
@@ -94,7 +108,7 @@ export function proxy(a,indices,id,marks){
     const f=s<2?s:s-2
     const pixel=f*F+floor(i/P)*S+(s<2?z:x)
     const d=s<2?x:z
-    if(depth[pixel]===(s&1?S-d:d+1))colors[pixel]=mark[4]
+    if(depth[pixel]===(s&1?S-d:d+1))colors[pixel]=mark[4]|((56+(marks.lights?.hue||0))<<25)
   }
   paint(x0,y0,rx,ry,maxY+1)
   const pos=[],norm=[],uv=[],idx=[]

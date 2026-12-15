@@ -7,8 +7,8 @@
   <meta name="description" content="A seaside holiday with a whole city to demolish. Swing a skyscraper, chase UFOs and share your favorite island.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Laser Mayhem">
-  <meta property="og:title" content="Laser Mayhem v2.2.0 · Wish You Were Here">
-  <meta property="og:description" content="Sun, sea and structural damage. Tear a hotel in half, swing it through the next one and share your island with friends.">
+  <meta property="og:title" content="Laser Mayhem v2.3.0 · Groundbreakers">
+  <meta property="og:description" content="Slam a hotel through the pavement. Clear a whole district to unlock the Haymaker or a supermassive black hole.">
   <meta property="og:url" content="https://laser-mayhem.vercel.app/">
   <meta property="og:image" content="https://laser-mayhem.vercel.app/share-2-2.jpg">
   <meta property="og:image:secure_url" content="https://laser-mayhem.vercel.app/share-2-2.jpg">
@@ -17,8 +17,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="A giant yellow duck in sunglasses and a panicking gull tower over the crumbling seafront.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Laser Mayhem v2.2.0 · Wish You Were Here">
-  <meta name="twitter:description" content="Bring down a UFO fleet, drop an orbital strike and share a world seed.">
+  <meta name="twitter:title" content="Laser Mayhem v2.3.0 · Groundbreakers">
+  <meta name="twitter:description" content="Smash the streets, earn the Haymaker and bring down the skyline.">
   <meta name="twitter:image" content="https://laser-mayhem.vercel.app/share-2-2.jpg">
   <title>Laser Mayhem</title>
   <link rel="icon" href="/mark.svg">
@@ -67,6 +67,10 @@
  <path d="M7 15H13M10 12V18"/><circle fill="#fb7048" cx="21" cy="16" r="1.25"/><circle fill="#ffb033" cx="25" cy="13" r="1.25"/></symbol>
 <symbol id="cog" viewBox="0 0 32 32">
  <path fill="#ff8967" d="M13 2H19L20 6 22 7 26 5 30 11 26 14V18L30 21 26 27 22 25 20 26 19 30H13L12 26 9 25 6 27 2 21 6 18V14L2 11 6 5 10 7 12 6Z"/><circle cx="16" cy="16" r="4.8" fill="#fff1cd"/></symbol>
+<symbol id="fist" viewBox="0 0 24 24"><path d="M7 17L4 14V8C4 5 7 5 8 6V5C8 2 12 2 12 5C12 2.5 16 3 16 6C17 4 20 5 20 8V13L17 17V21H7ZM7 17H17M8 6V9M12 5V9M16 6V9M4 10H11Q14 10 12 13H9"/></symbol>
+<symbol id="prizeKey" viewBox="0 0 24 24"><path d="M10 10a6.3 6.3 0 1 1 4 4l-2 2h-2v3H7v2H3v-4zM16 7l1 1"/></symbol>
+<symbol id="padlock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></symbol>
+<symbol viewBox="0 0 24 24" id="climateIcon"><path d="M7 16a5 5 0 1 1 9-5M10 1v2M2 5l2 2M1 12h2M17 5l-1 1M9 21a3 3 0 0 1 0-6A5 5 0 0 1 19 15a3 3 0 0 1 0 6Z"/></symbol>
 </defs>
 </svg>
 <canvas id="world" tabindex="-1" aria-label="Laser Mayhem game"></canvas>
@@ -75,7 +79,7 @@
     <source media="(max-aspect-ratio:4/5)" srcset="/boardwalk-tall.webp">
     <img src="/boardwalk.webp" fetchpriority="high" alt="">
   </picture>
-  <button id="version"><svg><use href="#book"/></svg> Changelog <strong>v2.2.0</strong></button>
+  <button id="version"><svg><use href="#book"/></svg> Changelog <strong>v2.3.0</strong></button>
   <div class="menu">
     <h1><img src="/logo.svg" alt="Laser Mayhem" draggable="false"></h1>
     <div class="actions">
@@ -89,6 +93,7 @@
   </div>
 </section>
 <div id="corner">
+ <button id="homeClimate" class="square" title="Climate" aria-label="Climate"><svg><use href="#climateIcon"/></svg></button>
  <button id="volume" class="square" aria-label="Mute" title="Mute"><svg><use href="#sound"/></svg></button>
  <button id="fullscreen" class="square" aria-label="Fullscreen" title="Fullscreen"><svg><use href="#full"/></svg></button>
 </div>
@@ -99,10 +104,15 @@
   <div><svg><use href="#city"/></svg><strong id="count">0</strong><small id="cityTotal"></small></div>
  </div>
  <div id="shortcuts">
-   <button id="shop" title="Upgrade shop (B)" aria-label="Upgrade shop"><kbd>B</kbd><svg><use href="#cash"/></svg><strong id="wallet">$0</strong><span>Shop</span></button>
+   <button id="climateButton" title="Climate (K)" aria-label="Climate"><kbd>K</kbd><svg><use href="#climateIcon"/></svg></button>
+   <button id="shop" title="Upgrade shop (B)" aria-label="Upgrade shop"><kbd>B</kbd><svg><use href="#cash"/></svg><strong id="wallet">$0</strong><span>Shop</span><em id="keyCount" hidden></em></button>
    <button id="map" title="City map (Tab)" aria-label="City map"><kbd>Tab</kbd><svg><use href="#mapIcon"/></svg><span>Map</span></button>
  </div>
- <div id="mult"><span></span><small id="signal"></small></div>
+ <div id="mult"><span></span><small id="signal"></small>
+   <div id="goal" hidden><span></span><strong></strong><i></i></div>
+ </div>
+ <div id="remnant" hidden><span></span></div>
+ <div id="powerMeter" hidden></div>
  <div id="tracker" hidden></div>
  <div id="pips" hidden><div><i></i></div><div><i></i></div><div><i></i></div></div>
  <button id="orbital" hidden><kbd>Q</kbd><svg><use href="#orbitIcon"/></svg><span>Orbital</span></button>
@@ -120,6 +130,7 @@
    <button data-tool="3" hidden><kbd>4</kbd><svg><use href="#saw"/></svg><span>Buzzsaw</span></button>
    <button data-tool="4" hidden><kbd>5</kbd><svg><use href="#meteor"/></svg><span>Meteor</span></button>
    <button data-tool="5" hidden><kbd>6</kbd><svg><use href="#glove"/></svg><span>Grav glove</span></button>
+   <button data-tool="6" hidden><kbd>7</kbd><svg><use href="#fist"/></svg><span>Haymaker</span></button>
  </div>
  <button id="special" disabled><div></div><kbd>X</kbd><span>Mayhem</span><strong>0%</strong></button>
  <div id="hints"><kbd>F</kbd> Fly <kbd>T</kbd> Slow-mo <kbd>R</kbd> Rebuild <kbd>Esc</kbd> Pause</div>
@@ -142,10 +153,16 @@
    <button id="openMap"><span><svg><use href="#mapIcon"/></svg>City map</span></button>
    <button id="openControls">Controls</button><button id="openSettings">Settings</button>
    <button id="pauseWorld">Worlds</button><button id="pauseLog">Changelog</button>
+   <button id="openClimate"><span><svg><use href="#climateIcon"/></svg> Climate</span></button>
    <button id="quit">Main menu</button>
  </div>
  <div id="shopMenu">
    <div id="balance"><svg><use href="#cash"/></svg><strong></strong><span></span></div>
+   <section id="prizeShelf">
+     <header><svg><use href="#prizeKey"/></svg><strong id="prizeTitle"></strong><small id="prizeCount"></small></header>
+     <p id="prizeHelp"></p>
+     <div id="prizes"></div>
+   </section>
    <div id="upgrades"></div>
    <p id="shopNote">Break blocks for cash. Keep your upgrades when you rebuild.</p>
  </div>
@@ -166,9 +183,10 @@
    <div id="keys">
     <p>Move / sprint <span><kbd>WASD</kbd> <kbd>Shift</kbd></span></p>
     <p>Look / fire / zoom <span><kbd>Mouse</kbd> <kbd>Left</kbd> <kbd>Right</kbd></span></p>
-    <p>Switch tool <span><kbd>1–6</kbd> or <kbd>Wheel</kbd></span></p>
+    <p>Switch tool <span><kbd>1–7</kbd> or <kbd>Wheel</kbd></span></p>
     <p>Upgrade shop / city map <span><kbd>B</kbd> <kbd>Tab</kbd></span></p>
     <p>Worlds / orbital strike <span><kbd>N</kbd> <kbd>Q</kbd></span></p>
+    <p>Climate <kbd>K</kbd></p>
     <p>Jump / hold to boost <kbd>Space</kbd></p>
     <p>Toggle flight / descend <span><kbd>F</kbd> <kbd>C</kbd></span></p>
     <p>Slow motion / mayhem <span><kbd>T</kbd> <kbd>X</kbd></span></p>
@@ -179,8 +197,10 @@
     <p>Tap the tools to switch. Hold the arrow to boost. Tap Fly to hover, then look up or down as you move.</p>
     <p>Tap your cash for upgrades or the map to travel. Pause for slow motion or a fresh city.</p>
    </div>
+   <p class="note">Swing the grav glove down hard to shatter a wall against the street. Hold jump to climb out of craters. Charge the Haymaker by holding fire, then release. Punch down for a street flip.</p>
    <p class="note">Sweep the laser across a floor to cut a tower in half. Break 2,500 blocks to unleash Mayhem. Chain 1,200 blocks to draw out UFOs. Clear the skies to earn an orbital strike.</p>
  </div>
+ <div id="climateMenu"></div>
  <div id="settingsMenu">
     <label>Volume <input type="range" min="0" max="100" step="1" id="level"><output></output></label>
     <label>Look sensitivity <input type="range" min="10" max="200" step="5" id="sensitivity"><output></output></label>

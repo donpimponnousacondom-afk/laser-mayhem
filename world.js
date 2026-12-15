@@ -1,6 +1,7 @@
 import * as T from 'three'
-import {mount,stash,restore,groundScar} from './islands.js'
+import {mount,stash,restore} from './islands.js'
 import {address,neighbor,IslandHistory} from './seeds.js'
+import {DistrictClears} from './clears.js'
 import {Orbital} from './orbital.js'
 export {physicsReady} from './blocks.js'
 import {HALF,districts} from './layout.js'
@@ -8,12 +9,13 @@ import {Ordnance} from './ordnance.js'
 import {Effects} from './effects.js'
 import {Ink} from './ink.js'
 import {Rig} from './rig.js'
+import {windUp,advancePunch,castWell,advanceWell,PUNCH_COOLDOWN} from './powers.js'
 import {makeDuck} from './duck.js'
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const {min,max,abs,cos,sin,random}=Math
 const clamp=(v,lo,hi)=>min(max(lo,v),hi)
 const distance=245
-const cooldowns=[.085,.66,2.4,.62,2.45,.34]
+const cooldowns=[.085,.66,2.4,.62,2.45,.34,PUNCH_COOLDOWN]
 const box=new T.BoxGeometry()
 const pad={x:10,y:23,z:71}
 function skyDeck(scene) {
@@ -80,8 +82,8 @@ export class Game {
     this.reset(true)
   }
   markGround(p){
-    this.scars.add(groundScar(p))
-    if(this.scars.children.length>24)this.scars.remove(this.scars.children[0])
+    // The impact basin itself is now physical. Eject a second wave off its lip.
+    this.fx.slam(p,12)
   }
   begin(place){
     this.history=new IslandHistory()
@@ -133,10 +135,11 @@ export class Game {
   reset(first=false){
     this.transition=null;this.insideChunk=false;this.ui.transit(null)
     this.orbital.reset()
-    this.scars.clear()
+    this.orbital.climate.set()
     if(!first){this.city.reset();this.fx.reset();this.sound.laser(false);this.sound.jet(false);this.ord.reset();this.birds.reset()}
+    this.clears=new DistrictClears(this)
     this.birds.enable(this.prefs.birds)
-    Object.assign(this,{yaw:-Math.atan2(10,51),pitch:.083,tool:0,well:null,
+    Object.assign(this,{yaw:-Math.atan2(10,51),pitch:.083,tool:0,well:null,punch:null,windup:0,coolSpan:cooldowns.slice(),
       combo:0,comboTime:0,charge:0,scored:0,projectiles:[],ducks:[],beamTime:0,
       kick:0,shake:0,zoom:0,stepClock:0,stepPhase:0,speed:0,flying:false,
       ground:true,slow:false,jumpTime:0,laserClock:0,bore:null,cool:cooldowns.map(()=>0),hit:0,ended:false})
@@ -150,6 +153,7 @@ export class Game {
   }
   clearInputs(){
     this.city.release()
+    this.windup=0
     this.input.keys.clear()
     Object.assign(this.input,{x:0,z:0,zoom:false,fire:false,tap:false,jump:false})
   }
@@ -169,6 +173,12 @@ export class Game {
     this.ink.resize(renderer,this.prefs.ink&&quality!=='low',!compact)
     renderer.shadowMap.enabled=!compact
     renderer.shadowMap.needsUpdate=true
+  }
+  previewClimate(){
+    this.orbital.climate.set()
+    // Paint the paused view immediately. Simulation, cooldowns and progression stay frozen.
+    this.orbital.light(0,true)
+    this.ink.draw(this.renderer,this.scene,this.camera)
   }
   reward(blocks,bonus=0){
     this.combo+=this.career.earn(blocks,bonus)
@@ -190,6 +200,14 @@ export class Game {
       this.hit=.16
       if(items>0){this.sound.event('crumble',at,.52);this.reward(0,items)}
     }
+    if(type==='slam'){
+      this.sound.event('slam',at,min(1.7,.65+n*.13))
+      this.fx.slam(at,n)
+      this.shake=max(this.shake,min(.94,.24+.075*n)*power)
+      this.hit=.2
+      this.cool[5]=.32
+    }
+    if(type==='dig')this.hit=max(this.hit,.08)
     if(type==='crash'){
       this.sound.event('crumble',at,min(1.6,n*.17))
       this.fx.boom(at,n,'crash')
@@ -207,6 +225,7 @@ export class Game {
     this.orbital.cancel()
     if(i===this.tool||!this.career.hasTool(i))return
     this.city.release()
+    this.windup=0
     this.tool=i;this.kick=.15;this.beamTime=0;this.bore=null;this.laserClock=0
     this.ui.select(i)
     this.sound.event('switch')
@@ -289,13 +308,15 @@ export class Game {
       for(const axis of ['x','z']){
         const next=clamp(p[axis]+(axis==='x'?vx:vz),-limit,limit)
         const nx=axis==='x'?next:p.x,nz=axis==='z'?next:p.z
-        if(!this.blocked(nx,p.y,nz))p[axis]=next
+        const lip=island.heightAt(nx,nz,.3)
+        if(lip>p.y+1.01)continue
+        if(lip<=p.y+.02&&!this.blocked(nx,p.y,nz))p[axis]=next
         else if(this.ground&&!this.flying&&!this.blocked(nx,p.y+1,nz)){
-          p.y=Math.ceil(p.y+.1);p[axis]=next
+          p.y=lip>p.y+.02?lip:Math.ceil(p.y+.1);p[axis]=next
         }
       }
       let y=min(155,p.y+v.y*dt/n)
-      let floor=island.heightAt(p.x,p.z)
+      let floor=island.heightAt(p.x,p.z,.3)
       if(abs(p.x-pad.x)<5.25&&abs(p.z-pad.z)<4.25&&p.y>=pad.y-.02)floor=pad.y
       this.ground=false
       if(y<=floor||this.blocked(p.x,y,p.z)){
@@ -307,7 +328,7 @@ export class Game {
         }else y=p.y
         v.y=0
       }
-      p.y=max(0,y)
+      p.y=max(-16,y)
     }
     this.kickback.multiplyScalar(Math.exp(-dt*5.5))
     if(boots&&!this.flying&&shakeLand>12&&!k('KeyC')){
@@ -376,7 +397,8 @@ export class Game {
     if(!laser){this.laserClock=0;this.bore=null}
     this.beamTime=laser?min(1,this.beamTime+dt*1.2):0
     for(let i=0;i<cooldowns.length;i++)this.cool[i]=max(0,this.cool[i]-dt/this.career.cooldown)
-    this.rig.update(dt,camera.aspect,tool,fire?1:0,this.kick,this.speed,this.time,this.zoom)
+    if(tool===6)windUp(this,dt)
+    this.rig.update(dt,camera.aspect,tool,tool===6?this.windup:fire?1:0,this.kick,this.speed,this.time,this.zoom,tool===2&&this.career.active('mega'))
     if(tool===5){
       input.tap=false
       if(fire&&!city.held&&!this.cool[5]){
@@ -394,7 +416,7 @@ export class Game {
           this.cool[5]=cooldowns[5];this.kick=1
         }
       }
-    }else if(fire){
+    }else if(tool!==6&&fire){
       input.tap=false
       const origin=camera.position
       const t=city.trace(origin,forward)
@@ -437,7 +459,7 @@ export class Game {
         }
         fx.beam(from,aim,power,contact)
       }else if(!this.cool[tool]){
-        this.kick=1;this.shake=tool>2?.22:.6;this.cool[tool]=cooldowns[tool]
+        this.kick=1;this.shake=tool>2?.22:.6;this.coolSpan[tool]=this.cool[tool]=cooldowns[tool]
         if(tool===4){
           if(t>=distance)aim.copy(origin).addScaledVector(forward,60).setY(0)
           this.sound.event('meteor',aim)
@@ -449,8 +471,7 @@ export class Game {
           this.projectiles.push({pos:origin.clone(),dir,life:0,tool,axis,pulse:0})
         }else if(tool===2){
           if(t>120)aim.copy(origin).addScaledVector(forward,55)
-          this.well={p:aim,time:0,pulse:0}
-          this.sound.event('gravity',aim)
+          castWell(this,aim)
         }else{
           this.sound.event('launch')
           const pos=t<1.6?origin.clone():from
@@ -476,7 +497,7 @@ export class Game {
           this.sound.event('slice',b.pos);b.pulse=.15
           fx.boom(b.pos,1.3,'laser')
         }
-        if(b.life>2.7||b.pos.y<-.5)this.projectiles.splice(j,1)
+        if(b.life>2.7||b.pos.y< -16.5)this.projectiles.splice(j,1)
         else this.ord.saw(b.pos,b.dir,3.4)
         continue
       }
@@ -500,21 +521,8 @@ export class Game {
         this.projectiles.splice(j,1)
       }
     }
-    if(this.well){
-      const w=this.well
-      w.time+=dt;w.pulse-=dt
-      const t=min(1,w.time/1.94)
-      if(w.pulse<=0){
-        city.blast(w.p,2+t*6,-13,'gravity')
-        w.pulse=.115
-      }
-      fx.well(w.p,10,t)
-      if(t>=1){
-        city.rubble.impulse(w.p,34,40)
-        this.explode(w.p,10.6,33,'gravity')
-        this.well=null
-      }
-    }
+    advancePunch(this,dt)
+    advanceWell(this,dt)
     for(let j=this.ducks.length-1;j>=0;j--){
       const b=this.ducks[j]
       b.t+=dt;if(b.t<0)continue
@@ -526,7 +534,7 @@ export class Game {
       const down=V(0,-1,0),d=-dt*b.vy
       const collision=city.trace(low,down,d+.05)
       p.y-=d
-      if(collision<=d||p.y<=4){
+      if(collision<=d||p.y<=-12){
         this.scene.remove(obj);this.ducks.splice(j,1);this.rain.splice(this.rain.indexOf(obj),1)
         this.explode(p.clone().addScaledVector(down,3.9),11.2,39)
         this.sound.event('quack',p,1.4)
@@ -573,7 +581,7 @@ export class Game {
     const {sun,pos}=this
     if(Math.hypot(sun.target.position.x-pos.x,sun.target.position.z-pos.z)>20){
       sun.target.position.set(Math.round(pos.x/20)*20,0,Math.round(pos.z/20)*20)
-      sun.position.set(-152,126,107).add(sun.target.position)
+      this.orbital.climate.set()
       this.city.changed=true
     }
     const diff=this.city.broken-this.scored
@@ -588,10 +596,17 @@ export class Game {
         this.ui.tip(this.ui.touch?'Pause to rebuild the city':'Press R to rebuild the city',6)
       }
     }
+    this.clears.update()
+    if(this.clears.notice.length&&!a.shot&&!this.transition){
+      const labels=this.clears.notice.splice(0)
+      this.sound.event('reward',null,.82)
+      this.ui.toast(labels.length===1?labels[0]+' 100%   +1 key':'Two districts cleared!   +2 keys',3.6)
+      this.ui.tip(this.ui.touch?'Tap your cash to choose a power':'Open the shop with B to choose a power',5)
+    }
     this.hit=max(0,this.hit-dt)
     this.comboTime-=dt
     if(this.comboTime<0)this.combo=0
-    this.ui.tick(this,elapsed,this.tool?this.cool[this.tool]/cooldowns[this.tool]:0)
+    this.ui.tick(this,elapsed,this.tool?this.cool[this.tool]/this.coolSpan[this.tool]:0)
     this.shadowClock-=dt
     if(this.shadowClock<=0&&this.city.changed){
       this.renderer.shadowMap.needsUpdate=true;this.shadowClock=.12

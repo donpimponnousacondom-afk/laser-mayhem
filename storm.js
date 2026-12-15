@@ -337,7 +337,7 @@ export class Storm {
     this.delay=3.1+random()*4.6
     this.age=0
   }
-  update(dt,time,camera,amount=0,space=0){
+  update(dt,time,camera,amount=0,space=0,lightning=true){
     const storm=amount*(1-space)
     this.clock.value=time
     this.sky.visible=space>0||storm>0
@@ -352,7 +352,7 @@ export class Storm {
     }
     if(this.gulls) this.gulls.visible=storm<.68&&space<.16
     if(this.keys) this.keys.visible=space<.36
-    if(storm>.31){
+    if(lightning&&storm>.31){
       this.delay-=dt
       this.age+=dt
       if(this.delay<=0) this.strike(camera)

@@ -32,6 +32,7 @@ for(let z=-270;z<=270;z+=36)for(let x=-270;x<=270;x+=36){
 function districtPlan(d,id,game){
   const {left,right,top,bottom,points}=regions[id]
   const width=right-left,height=bottom-top
+  const zone=game.clears.zones[id]
   let down=0,all=0
   const cells=points.map(([x,z,i])=>{
     if(i===undefined)return `<path d="M${x-4} ${z+4}l4 -8 4 8z" fill="#367047" opacity=".52"/>`
@@ -40,6 +41,9 @@ function districtPlan(d,id,game){
     if(t.down){
       down++
       return `<path d="M${x-6} ${z-6}l12 12m0 -12l-12 12" stroke="#392238" stroke-width="4"/>`
+    }
+    if(zone.percent>=75){
+      return `<g transform="translate(${x} ${z})"><circle r="14" fill="#ffca31" stroke="#35142c" stroke-width="3"/><path d="M0 -7V2M0 5V8" stroke="#35142c" stroke-width="4"/></g>`
     }
     const integrity=t.cells.length/t.total
     const damage=integrity<1?`<path d="M-9 9L9 -9" stroke="#ffead2" stroke-width="4"/>`:''
@@ -59,7 +63,7 @@ function districtPlan(d,id,game){
   </g>`
   const current=districtAt(game.pos.x,game.pos.z)===id
   const button=`<button data-zone="${id}" type="button" class="map-destination" style="--region:${d.color}" aria-label="Travel to ${d.name}. ${down} of ${all} buildings down.${current?' Current district.':''}">
-    ${icons[id]}<span><b>${d.name}</b><small>${down} / ${all} down</small></span>${arrow}
+    ${icons[id]}<span><b>${d.name}</b><small>${down} / ${all} down · ${zone.percent}%${game.career.clears.includes(id)?" ✓":""}</small></span>${arrow}
   </button>`
   return {plan,button,down}
 }

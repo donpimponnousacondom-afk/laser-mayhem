@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { diskFs } from './impact-fx.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -8,8 +9,8 @@ const PI = Math.PI, TAU = 2 * PI, { sin, cos } = Math;
 const black = 0x221626, rubber = 0x341e32, casing = 0x523044, steel = 0x8e6061,
   rim = 0xefbd94, ceramic = 0xffe6ae, gold = 0xec7923, amber = 0xffbc22,
   red = 0xe43922, grape = 0x824185, lacquer=0xff4121, lagoon=0x008c83;
-const colors = [0x00d7b5, 0xff660f, 0xde3c98, 0xc3eb38, 0xff4a20, 0x00f6b6, 0x13ffbd];
-const bright = [0x8bffea, 0xffdf6c, 0xff94d3, 0xfff980, 0xffb43d, 0x89ffe2, 0x88ffca];
+const colors = [0x00d7b5, 0xff660f, 0xde3c98, 0xc3eb38, 0xff4a20, 0x00f6b6, 0xff9a26, 0x13ffbd];
+const bright = [0x8bffea, 0xffdf6c, 0xff94d3, 0xfff980, 0xffb43d, 0x89ffe2, 0xffec79, 0x88ffca];
 const iter = (n, fn) => { for (let i=0; i<n; i++) fn(TAU*i/n, i); };
 
 // Painted panels and sunset reflections, evaluated in camera space. The
@@ -77,7 +78,11 @@ function enamel(i) {
         col=mix(col,vec3(1.,.84,.62),.44*step(.986,wear)*smoothstep(.17,.61,edge+key*.28));
         col=mix(col,vec3(.116,.055,.132),smoothstep(.69,.84,edge));
         col+=(1.-smoothstep(.0,.36,abs(loc.z-hot)))*tint*(.08+.31*boost);
-        if (metal < -39.) {
+        if (metal < -59.) {
+          float filled=smoothstep(-metal-60.,-metal-59.23,boost*5.);
+          col=mix(vec3(.26,.08,.102),vec3(1.,.865,.226),filled);
+          col+=.52*filled*smoothstep(.87,.98,boost)*(.73+.24*sin(clock*19.));
+        } else if (metal < -39.) {
           float glint=pow(max(0.,dot(r,normalize(vec3(-.25,.84,-.38)))),5.);
           float flare=.5+.5*sin(clock*2.9+1.35*loc.x+loc.y*6.);
           float vein=abs(sin(loc.y*8.+loc.x*2.5+sin(loc.z*11.+clock)*.8));
@@ -433,6 +438,75 @@ function orbitalDisplay(uniforms) {
   return face;
 }
 
+// Camera-facing energy strokes are sized in hand space, so the arcs tighten
+// with the glove as it travels away from the player on the forward swing.
+function knuckleSparks(uniforms){
+  const vertices=[],bits=[],triangles=[];
+  const ribbon=(angle,kind,points)=>{
+    const start=vertices.length/3;
+    for(const [x,y,w] of points){
+      const k=vertices.length/3;
+      vertices.push(x-w,y,-1,x+w,y,1);
+      bits.push(angle,kind,angle,kind);
+      if(k>start)triangles.push(k-2,k-1,k,k-1,k+1,k);
+    }
+  };
+  iter(8,a=>{
+    ribbon(a,0,[[.066,.79,0],[-.079,1.08,.059],[.104,1.159,.069],[-.071,1.445,0]]);
+    ribbon(a+.45,1,[[0,-.116,0],[0,-.03,.024],[0,0,.074],[0,.03,.024],[0,.116,0]]);
+  });
+  iter(14,(a,i)=>ribbon(a,2,[[0,.95,0],[.052,1.5,.034],[.31,2.1+.98*(i%3),0]]));
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  g.setAttribute('stroke',new T.Float32BufferAttribute(bits,2));
+  g.setIndex(triangles);
+  const m=new T.ShaderMaterial({
+    uniforms:{clock:uniforms.clock,boost:uniforms.boost,drive:{value:0}},
+    side:T.DoubleSide,transparent:true,depthWrite:false,toneMapped:false,
+    vertexShader:`
+      attribute vec2 stroke;
+      uniform float clock, boost, drive;
+      varying float line,shine;
+      void main(){
+        float a=stroke.x;
+        float flicker=.5+.5*sin(a*15.+clock*14.);
+        float charge=smoothstep(.22,.96,boost);
+        float sparks=smoothstep(.72,1.,boost);
+        vec2 p=position.xy;
+        if(stroke.y>1.5){
+          a+=drive*.38;
+          p.y=mix(.95,p.y,drive);
+          shine=drive*(.4+.55*flicker);
+        }else if(stroke.y>.5){
+          a-=clock*1.72;
+          p=p*(.73+.52*flicker);
+          p.y+=1.13+.21*flicker;
+          shine=max(sparks,drive)*(.61+.39*flicker);
+        }else{
+          a+=.79*clock;
+          p.y=.81+(p.y-.81)*charge*(.71+.31*flicker);
+          shine=charge*(.64+.36*flicker);
+        }
+        line=position.z;
+        vec4 mv=modelViewMatrix[3];
+        mv.xy+=mat2(cos(a),sin(a),-sin(a),cos(a))*p;
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader:`
+      varying float line,shine;
+      void main(){
+        vec3 color=mix(vec3(1.,.98,.63),vec3(1.,.285,.015),smoothstep(.42,.82,abs(line)));
+        color=mix(color,vec3(.135,.021,.036),smoothstep(.77,1.,abs(line)));
+        gl_FragColor=vec4(color,shine);
+        #include <colorspace_fragment>
+      }`
+  });
+  m.forceSinglePass=true;
+  const mesh=new T.Mesh(g,m);
+  mesh.renderOrder=2;
+  return mesh;
+}
+
 class Tool {
   constructor(index, glow) {
     this.index = index;
@@ -450,7 +524,8 @@ class Tool {
     if(index===3) this.saw();
     if(index===4) this.meteor();
     if(index===5) this.glove();
-    if(index===6) this.wrist();
+    if(index===7) this.wrist();
+    else if(index===6) this.haymaker();
     else this.body.band(4.21,5.97,.587,rubber,.017);
     this.body.finish();
     this.spin = this.rotor.finish();
@@ -627,6 +702,56 @@ class Tool {
       if(a<PI) label(this.group,a,.69,3.879,.409,.362,caution);
     });
     this.halo(.84,.701,2.871,.43,.21);
+  }
+  // Changing the upgrade at the shop swaps the enamel on the existing
+  // meshes. No second rig, and no new shader branch on the ordinary tools.
+  supermassive(enabled){
+    if(!!this.mega===enabled)return;
+    this.mega=enabled;
+    if(!this.eventHorizon){
+      const palette=new Map([[grape,0xf19a23],[ceramic,0x54295d],[steel,0xe68c32],
+        [this.hot,0xffdb70],[this.color,0xfe5429],[casing,0x4b2757]]);
+      this.livery=[];
+      this.group.traverse(mesh=>{
+        if(mesh.material!==this.mat)return;
+        const regular=mesh.geometry.getAttribute('finish'),gilt=regular.clone();
+        for(let i=0;i<regular.count;i++){
+          const c=(Math.round(regular.getX(i)*255)<<16)|
+            (Math.round(regular.getY(i)*255)<<8)|Math.round(regular.getZ(i)*255);
+          const paint=palette.get(c);
+          if(paint)gilt.setXYZ(i,(paint>>16)/255,(paint>>8&255)/255,(paint&255)/255);
+        }
+        this.livery.push({geometry:mesh.geometry,regular,gilt});
+      });
+      // Match the tiny captive singularity to the one it will launch.
+      this.eventHorizon=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+        uniforms:{clock:this.mat.uniforms.clock},depthWrite:false,transparent:true,
+        premultipliedAlpha:true,toneMapped:false,
+        vertexShader:`
+          varying vec2 p;
+          varying float phase;
+          uniform float clock;
+          void main(){
+            p=position.xy;phase=fract(clock*.238);
+            float a=.31+.076*sin(clock*1.67);
+            vec4 v=modelViewMatrix[3];
+            v.xy+=mat2(cos(a),sin(a),-sin(a),cos(a))*p*(1.59+.035*sin(clock*6.));
+            gl_Position=projectionMatrix*v;
+          }`,
+        fragmentShader:'uniform float clock;\n'+diskFs
+      }));
+      this.eventHorizon.position.set(0,.068,-.273);
+      this.group.add(this.eventHorizon);
+    }
+    for(const {geometry,regular,gilt} of this.livery)geometry.setAttribute('finish',enabled?gilt:regular);
+    this.eventHorizon.visible=enabled;
+    this.spin.visible=!enabled;
+    for(const hoop of this.orbits){
+      hoop.scale.setScalar(enabled?1.49:1);
+      hoop.position.set(0,enabled?.068:0,enabled?-.122:.704);
+    }
+    for(const {s} of this.flares)s.material.color.setHex(enabled?0xff7c25:this.color);
+    this.mat.uniforms.tint.value.setHex(enabled?0xff7c25:this.color).convertLinearToSRGB();
   }
   gravity() {
     const b=this.body, s=this.rotor;
@@ -897,6 +1022,144 @@ class Tool {
     b.band(4.036,4.342,.671,teal,.034);
     this.halo(.95,.582,2.704,.566,.36);
   }
+  haymaker(){
+    // The seams, stripes and badge all follow one padded, tapered shell.
+    // The local Z axis runs from the knuckles back along the forearm.
+    const b=this.body, s=this.rotor, oxblood=0x9d1830, tomato=0xfa2921, navy=0x372037;
+    const rings=[
+      [-.791,.005,.006,-.08],[-.738,.32,.28,-.057],[-.63,.628,.527,-.035],
+      [-.38,.815,.696,0],[-.155,.919,.785,.047],[.075,.923,.791,.067],
+      [.31,.888,.742,.098],[.56,.795,.654,.122],[.77,.717,.597,.126],
+      [.95,.658,.56,.065],[1.046,.586,.535,.021],[1.08,.42,.404,0]
+    ];
+    const pow=x=>Math.sign(x)*Math.pow(Math.abs(x),.789);
+    const point=(a,j,extra=0)=>{
+      const [z,w,h,c]=rings[j];
+      return new T.Vector3(-pow(sin(a))*(w+extra),pow(cos(a))*(h+extra)+c,z);
+    };
+    function pad(start,end,paint,gloss){
+      const pos=[],idx=[],steps=40;
+      for(let j=0;j<rings.length;j++){
+        for(let i=0;i<=steps;i++){
+          const v=point(start+i*(end-start)/steps,j);
+          const k=pos.length/3, p=k-steps-1;
+          pos.push(v.x,v.y,v.z);
+          if(i&&j)idx.push(p-1,p,k-1,p,k,k-1);
+        }
+      }
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+      g.setIndex(idx);g.computeVertexNormals();
+      b.put(g,paint,gloss);
+    }
+    const pipe=(pts,r,c,gloss)=>b.put(new T.TubeGeometry(
+      new T.CatmullRomCurve3(pts),pts.length*2,r,6),c,gloss);
+    const seam=1.542;
+    pad(-seam,seam,tomato,.52);
+    pad(seam,TAU-seam,oxblood,.22);
+    for(const side of [-1,1]) {
+      pipe(rings.map((_,j)=>point(side*seam,j,.002)),.03,navy);
+      pipe(rings.map((_,j)=>point(side*seam,j,.022)),.019,ceramic);
+    }
+    // A curled thumb tucked against the palm and an offset welt.
+    const thumb=(x,y,z,rx,ry,rz,c,tilt)=>{
+      b.put(new T.SphereGeometry(1,20,14).scale(rx,ry,rz)
+        .rotateY(tilt).rotateX(-.118).translate(x,y,z),c,.44);
+    };
+    thumb(-.741,-.339,.337,.386,.421,.719,navy,.54);
+    thumb(-.781,-.321,.34,.37,.398,.707,tomato,.54);
+    const welt=[];
+    for(let i=0;i<17;i++){
+      const a=i/16*PI;
+      welt.push(new T.Vector3(-.368*sin(a),.045,.707*cos(a))
+        .applyEuler(new T.Euler(-.118,.54,0)).add(new T.Vector3(-.781,-.321,.34)));
+    }
+    pipe(welt,.019,ceramic);
+    const print=new T.PlaneGeometry(1,1,24,7);
+    const pos=print.attributes.position;
+    for(let j=0;j<8;j++)for(let i=0;i<=24;i++){
+      const v=point(1.40-i*2.52/24,j+3,.009);
+      pos.setXYZ(25*j+i,v.x,v.y,v.z);
+    }
+    // Directly wrap the printed badge across the back of the hand.
+    const canvas=document.createElement('canvas');
+    canvas.width=768;canvas.height=512;
+    const ctx=canvas.getContext('2d');
+    ctx.scale(1.5,1.5);
+    const {paint,stroke,star}=emblem(ctx);
+    ctx.save();ctx.translate(69,43);ctx.scale(.71,.74);
+    const burst='M63 193L138 149 80 114 172 114 163 43 219 85 266 17 282 86 378 34 347 108 447 124 369 166 432 220 332 207 336 291 273 242 202 303 205 232 105 273 140 210Z';
+    stroke(burst,bone,20);
+    paint(burst,butter,9);
+    ctx.save();ctx.translate(-9,6);ctx.transform(1,-.12,-.12,1,25,11);
+    const ko='M163 134H202V175L236 134H281L234 187 268 240H221L202 204V240H163Z M320 134Q373 134 373 186 Q373 240 320 240 Q267 240 267 186 Q267 134 320 134Z M320 164Q307 164 307 186Q307 210 320 210Q333 210 333 186Q333 164 320 164Z';
+    ctx.save();ctx.translate(0,9);paint(ko,ink,13);ctx.restore();
+    paint(ko,bone,11);
+    ctx.restore();
+    ctx.restore();
+    // Distressed gold racing stripes either side of the logo.
+    for(let i=0;i<2;i++){
+      ctx.save();
+      if(i){ctx.translate(512,0);ctx.scale(-1,1)}
+      paint('M32 343L24 45L53 343Z',bone);
+      paint('M60 343L50 138L79 343Z',butter);
+      ctx.restore();
+    }
+    star(89,86,24,bone);star(119,52,9,bone);star(404,244,28,bone);
+    const tex=new T.CanvasTexture(canvas);
+    tex.anisotropy=4;tex.colorSpace=T.SRGBColorSpace;
+    const patch=new T.Mesh(print,new T.MeshBasicMaterial({map:tex,transparent:true,
+      depthWrite:false,toneMapped:false,side:T.DoubleSide}));
+    this.group.add(patch);
+
+    // Gilt wrist piping, a charge drum, and a ribbed sleeve.
+    b.band(.922,1.135,.66,rubber,.065);
+    b.band(1.005,1.119,.684,amber,.033);
+    b.band(1.115,1.875,.648,navy,.04);
+    b.band(1.132,1.736,.659,ceramic,.043);
+    b.band(1.206,1.246,.665,tomato,.011);
+    b.band(1.283,1.337,.665,tomato,.01);
+    b.band(1.735,1.815,.688,gold,.021);
+    b.band(1.82,2.284,.493,black,.023);
+    b.band(2.21,2.287,.61,amber,.018);
+    b.band(2.264,2.875,.573,oxblood,.053);
+    b.band(2.811,2.99,.58,black,.033);
+    b.band(2.94,7.838,.545,navy,.021);
+    for(let i=0;i<8;i++){
+      const z=2.936+i*.234;
+      b.band(z,z+.182,.574,i%3===0?casing:rubber,.058);
+    }
+    // Five embossed brass windows light up individually as the punch winds up.
+    for(let i=0;i<5;i++){
+      const a=.67-(i-2)*.325;
+      b.panel(a,.662,1.46,.21,.115,.47,navy,.036);
+      b.panel(a,.711,1.46,.159,.079,.394,amber,.021);
+      b.panel(a,.755,1.46,.115,.028,.304,0xffca44,.01,0,0,-60-i);
+    }
+    for(const a of [-.335,1.675]){
+      b.panel(a,.656,1.46,.292,.112,.515,tomato,.039);
+      b.lug(a,.713,1.46,.092);
+    }
+    for(const a of [.28,1.53]){
+      b.panel(a,.554,4.717,.193,.055,3.407,black,.026);
+      b.panel(a,.585,4.675,.113,.028,3.229,tomato,.013);
+      b.panel(a,.599,3.869,.037,.019,1.229,amber,.007);
+    }
+    iter(9,a=>{
+      b.panel(a,.552,2.565,.32,.131,.461,navy,.04);
+      b.panel(a,.61,2.56,.207,.064,.38,tomato,.022);
+      b.lug(a,.642,2.61,.043);
+    });
+    s.band(1.873,2.144,.568,amber,.031,.485);
+    iter(12,a=>{
+      s.panel(a,.561,2.01,.167,.093,.245,navy,.028);
+      s.panel(a,.613,2.01,.097,.022,.171,this.hot,.008,0,0,-1);
+    });
+    this.sparks=knuckleSparks(this.mat.uniforms);
+    this.group.add(this.sparks);
+    this.halo(.18,.759,1.47,.815,.18);
+    this.halo(1.2,.72,1.47,.815,.18);
+  }
   wrist(){
     const b=this.body, s=this.rotor, navy=0x422535, enamel=0xeb4528, flame=0xa6202e, mint=0x72ffb9;
     // The local X axis follows the forearm. The glass sits at Z=0.
@@ -1052,6 +1315,12 @@ class Tool {
         joint.rotation.set(curl,0,a,'ZXY');
       }
     } else if(this.index===6) {
+      this.spin.rotation.z+=dt*(1.14+fire*17+kick*22);
+      this.mat.uniforms.boost.value=fire;
+      const drive=T.MathUtils.smoothstep(kick,.21,.76);
+      this.sparks.visible=fire>.22||drive>0;
+      this.sparks.material.uniforms.drive.value=drive;
+    } else if(this.index===7) {
       this.fingers.rotation.y=.12+.103*sin(t*2.83)+.39*this.speed;
       this.spin.rotation.z += dt*(.57+this.speed*3.86);
       this.spin.position.set(-.306,0,.176+.038*sin(t*3.19)+.13*this.speed);
@@ -1079,7 +1348,7 @@ export class Rig {
     this.stride = 0;
     this.update(0,16/9,0,0,0,0,0);
   }
-  update(dt,aspect,index,fire,kick,move,time,aim=0) {
+  update(dt,aspect,index,fire,kick,move,time,aim=0,mega=false) {
     if(this.camera.aspect !== aspect){
       this.camera.aspect=aspect;
       this.camera.updateProjectionMatrix();
@@ -1091,6 +1360,7 @@ export class Rig {
     this.drop *= Math.exp(-dt*13);
     const selected = this.tools[index];
     for (const t of this.tools) t.group.visible = t===selected;
+    if(index===2)selected.supermassive(mega);
     selected.animate(dt,time,fire,kick);
     this.stride += dt*(7+move*3);
     const ratio = aspect/(16/9);
@@ -1098,6 +1368,25 @@ export class Rig {
     const sway = move*.052*sin(this.stride);
     const lift = .011*sin(time*1.85)+move*.049*sin(2*this.stride+.6);
     if(index===6){
+      const g=this.carriage;
+      const charge=T.MathUtils.clamp(fire,0,1);
+      // Translate the release impulse into a snap, brief extension, and
+      // recoil. A stronger initial turn of the wrist lands the knuckles.
+      const drive=T.MathUtils.smoothstep(kick,.063,.527);
+      const rebound=kick>.21?0:sin(PI*kick/.21);
+      const punch=drive*(1-.65*charge), tremor=.019*charge*charge;
+      const z=4.34+2.9*narrow+1.75*punch-.54*charge-.16*rebound+.35*this.drop;
+      g.position.set(
+        (1.98*Math.pow(ratio,.59)+.22*narrow)*(1-.55*punch-.12*aim)+sway+tremor*sin(time*117),
+        -1.087-.537*narrow+lift+.486*punch+.158*charge-.18*rebound-.13*aim-3.1*this.drop+tremor*cos(time*93),
+        -z
+      );
+      g.rotation.set(.396+.046*narrow-.128*punch+.193*charge-.3*this.drop,
+        .15+.089*punch+.153*charge, .364-.48*charge+.413*punch+.126*kick-.14*rebound-.32*sway+.12*sin(time*1.14)+.51*this.drop,'YXZ');
+      g.updateMatrixWorld(true);
+      return;
+    }
+    if(index===7){
       const g=this.carriage;
       const z=4.82+Math.max(0,3.737/aspect-2.37)+.37*this.drop-.058*aim;
       const y=.789-.068*narrow;

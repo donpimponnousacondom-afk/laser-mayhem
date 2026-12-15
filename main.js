@@ -1,9 +1,12 @@
+import {climatePanel} from './climate-ui.js'
+import {prizeShop,prizeIcons,districtHUD} from './prizes.js'
 import {showWorlds,eventHUD} from './expansion.js'
 import {readAddress,shareURL} from './seeds.js'
 import {Career,upgrades,cash} from './career.js'
 import {showMap} from './map.js'
 import {lots} from './layout.js'
 import {Sound} from './audio.js'
+import {pointerLock} from './pointer.js'
 import credits from './CREDITS.md?raw'
 const $=id=>document.getElementById(id)
 const world=$('world'),hud=$('hud'),dlg=$('dialog')
@@ -16,14 +19,14 @@ sound.pause(true)
 $('cityTotal').textContent='/ '+lots.length
 setInterval(()=>career.save(),950)
 window.addEventListener('pagehide',()=>career.save())
-const prefs={level:83,sensitivity:100,quality:'auto',ink:true,shake:true,invert:false,birds:true,invasions:true}
+const prefs={sky:'island',weather:'island',level:83,sensitivity:100,quality:'auto',ink:true,shake:true,invert:false,birds:true,invasions:true}
 try{Object.assign(prefs,JSON.parse(localStorage.getItem('mayhem.settings')||'{}'))}catch{}
 const touch=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0&&innerWidth<1100
 document.body.classList.toggle('touch',touch)
 let game,playing=false,started=false,loading=false,panel='',lastVolume=83,prev=0,frames=0,frameTimer=0
-let tipTimer=0,toastTimer=0,pointerFallback=false,locked=false
+let tipTimer=0,toastTimer=0
 let mouseX=0,mouseY=0,lastCharge=0,newLock=true
-const icons=['#80e7cf','#ffac54','#d4a3ed','#c1dc65','#ff8968','#66dbc9','#ffce46']
+const icons=['#80e7cf','#ffac54','#d4a3ed','#c1dc65','#ff8968','#66dbc9','#ff875c','#ffce46']
 const arsenal=[...document.querySelectorAll('[data-tool]')]
 const text=(el,str)=>{if(el.textContent!==String(str))el.textContent=str}
 const percent=n=>Math.floor(100*n)+'%'
@@ -71,12 +74,14 @@ document.onfullscreenchange=()=>icon('fullscreen',document.fullscreenElement?'sh
 $('creditsMenu').textContent=credits.replace(/^# .*\n+/,'').replace(/\*\*|`/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/^## (.+)$/gm,(_,s)=>s.toUpperCase())
 let direct=false,viaMap=false
 function refreshArsenal(){
+  prizeIcons(career,arsenal)
   arsenal.forEach((b,i)=>b.hidden=!career.hasTool(i))
   text($('wallet'),cash(career.wallet))
   $('arsenal').classList.toggle('expanded',arsenal.filter(el=>!el.hidden).length>=4)
 }
 refreshArsenal()
 function shop(){
+  prizeShop(career,started?game:null,sound,()=>{refreshArsenal();shop()},resume)
   text($('balance').querySelector('strong'),cash(career.wallet))
   text($('balance').lastElementChild,'$'+(1+career.level.profit*.5)+' / block')
   $('upgrades').replaceChildren()
@@ -115,6 +120,8 @@ function overlay(name){
 }
 $('shop').onclick=()=>overlay('shop')
 $('map').onclick=()=>overlay('map')
+$('climateButton').onclick=()=>overlay('climate')
+$('openClimate').onclick=$('homeClimate').onclick=()=>show('climate')
 $('homeShop').onclick=$('openShop').onclick=()=>show('shop')
 $('openMap').onclick=()=>show('map')
 $('version').onclick=$('pauseLog').onclick=()=>show('log')
@@ -129,14 +136,20 @@ function go(place){
     start()
   }
 }
-const menus={log:'Changelog',worlds:'Worlds',shop:'Upgrade shop',map:'City map',pause:'Paused',controls:'Controls',settings:'Settings',credits:'Sound credits'}
+const menus={climate:'Climate',log:'Changelog',worlds:'Worlds',shop:'Upgrade shop',map:'City map',pause:'Paused',controls:'Controls',settings:'Settings',credits:'Sound credits'}
 function show(next){
   for(const name in menus)$(name+'Menu').hidden=next!==name
   viaMap=panel==='map'&&next==='worlds'&&started&&dlg.open
   panel=next;dlg.dataset.panel=next
+  dlg.classList.toggle('live',next==='climate'&&started)
+  if(next==='climate'){
+    const view=()=>{if(started)game.previewClimate()}
+    climatePanel(selected,prefs,()=>{updatePrefs();view()})
+    view()
+  }
   if(next==='worlds')showWorlds(selected,go)
   if(next==='pause'){
-    for(const id of ['time','pauseWorld','openMap','openShop'])$(id).disabled=!!game.orbital.shot||!!game.transition
+    for(const id of ['time','pauseWorld','openMap','openShop','openClimate'])$(id).disabled=!!game.orbital.shot||!!game.transition
   }
   if(next==='shop')shop()
   if(next==='map'){
@@ -203,10 +216,12 @@ const ui={
   },
   tick(g,dt,cool){
     eventHUD(g)
+    districtHUD(g)
+    if(this.lastKeys!==career.keys){this.lastKeys=career.keys;prizeIcons(career,arsenal)}
     if((tipTimer-=Math.min(.08,dt))<=0)text($('tips'),'')
     if((toastTimer-=Math.min(.08,dt))<=0)text($('toast'),'')
     text($('wallet'),cash(career.wallet))
-    if(!g.orbital.busy&&!g.orbital.aiming&&g.career.wallet>=650&&!g.career.level.saw&&!this.suggested&&tipTimer<=0){
+    if(!career.keys&&!g.orbital.busy&&!g.orbital.aiming&&g.career.wallet>=650&&!g.career.level.saw&&!this.suggested&&tipTimer<=0){
       this.tip(touch?'Tap your cash to unlock the buzzsaw':'Buzzsaw available    •    B opens the shop',3.4)
       this.suggested=true
     }
@@ -216,7 +231,7 @@ const ui={
     text($('mult').firstElementChild,g.combo>0?'+'+cash(g.combo):'')
     const ability=$('special')
     ability.disabled=g.charge<2500
-    if(g.charge>=2500&&lastCharge<2500&&!g.ended&&!g.orbital.busy&&!g.orbital.aiming)this.tip(touch?'Tap Mayhem to unleash it':'Mayhem ready    •    Press X',3.3)
+    if(!career.keys&&g.charge>=2500&&lastCharge<2500&&!g.ended&&!g.orbital.busy&&!g.orbital.aiming)this.tip(touch?'Tap Mayhem to unleash it':'Mayhem ready    •    Press X',3.3)
     lastCharge=g.charge
     const width=percent(g.charge/2500)
     ability.firstElementChild.style.width=width
@@ -228,49 +243,39 @@ const ui={
     text($('fly'),g.flying?'Land':'Fly')
   }
 }
-function fallback(){
-  if(!playing||touch||document.pointerLockElement===world)return
-  pointerFallback=true
-  ui.tip('Drag to look   •   Hold to fire',4)
-}
-function lock(){
-  if(touch||document.pointerLockElement===world)return
-  try{
-    if(!world.requestPointerLock)return fallback()
-    world.requestPointerLock()?.catch(fallback)
-  }catch{fallback()}
-}
-document.addEventListener('pointerlockerror',fallback)
-document.addEventListener('pointerlockchange',()=>{
-  const wasLocked=locked
-  locked=document.pointerLockElement===world
-  if(locked){pointerFallback=false;newLock=true}
-  else if(wasLocked&&playing)pause()
+const dragHint=world.requestPointerLock?'Click to capture mouse   •   Drag to look':'Drag to look   •   Hold to fire'
+const pointer=pointerLock(world,{
+  touch,pause,
+  hint(){if(playing)ui.tip(dragHint,4)},
+  acquired(){
+    newLock=true
+    if($('tips').textContent===dragHint)ui.tip('')
+  }
 })
 function pause(){
+  if(loading)pointer.leave()
   if(!playing)return
   playing=false;direct=false;career.save()
   game.clearInputs();sound.pause(true)
   fingers.clear();$('stick').firstElementChild.style.transform=''
-  if(document.pointerLockElement)document.exitPointerLock()
+  pointer.leave()
   show('pause')
 }
 function resume(){
   dlg.close();direct=false
   started=playing=true
   game.clearInputs();sound.unlock();sound.pause(false)
-  world.focus();lock();prev=performance.now()
+  world.focus();pointer.enter();prev=performance.now()
   frames=frameTimer=0
 }
 function start(){
   if(loading||playing)return
   sound.unlock()
-  pointerFallback=false
+  pointer.enter()
   if(game){game.begin(selected);ui.transit(null);ui.toast('');launch();return}
   loading=true
   $('status').textContent='Building '+selected.name+'…'
   $('start').disabled=true
-  if(!touch)lock()
   import('./world.js').then(async ({Game,physicsReady})=>{
     await physicsReady
     game=new Game(world,sound,prefs,ui,career,selected)
@@ -281,7 +286,7 @@ function start(){
     loading=false;playing=false;started=false
     $('status').textContent='Couldn’t load the city. Try again with WebGL 2 enabled.'
     $('start').disabled=false
-    if(document.pointerLockElement)document.exitPointerLock()
+    pointer.leave()
     console.error(e)
   })
 }
@@ -290,8 +295,9 @@ function launch(){
   hud.hidden=false
   $('start').disabled=false;$('status').textContent=''
   dlg.close();playing=started=true
+  if(!pointer.active||document.hidden)return pause()
   world.focus();sound.pause(false)
-  if(!touch&&!document.pointerLockElement)lock()
+  pointer.ready()
   prev=performance.now()
   frames=frameTimer=0
 }
@@ -329,11 +335,15 @@ $('special').onclick=()=>game.mayhem()
 arsenal.forEach((b,i)=>b.onclick=()=>game.select(i))
 window.addEventListener('blur',pause)
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
-window.addEventListener('resize',()=>{if(game)game.resize()})
+window.addEventListener('resize',()=>{
+  if(game)game.resize()
+  if(started&&dlg.open&&panel==='climate')game.previewClimate()
+})
 window.addEventListener('contextmenu',e=>{if(playing)e.preventDefault()})
 window.addEventListener('keydown',e=>{
+  if(loading&&(e.code==='Escape'||e.code==='KeyP')){e.preventDefault();pause();return}
   if(!playing){
-    if(started&&dlg.open&&((panel==='shop'&&e.code==='KeyB')||(panel==='map'&&e.code==='Tab'))){
+    if(started&&dlg.open&&((panel==='climate'&&e.code==='KeyK')||(panel==='shop'&&e.code==='KeyB')||(panel==='map'&&e.code==='Tab'))){
       e.preventDefault();if(!e.repeat)close()
     }
     if(e.code==='Enter'&&!started&&!dlg.open&&e.target===document.body)start()
@@ -345,11 +355,12 @@ window.addEventListener('keydown',e=>{
   if(['Space','ArrowLeft','ArrowUp','ArrowDown','ArrowRight','Tab'].includes(code))e.preventDefault()
   if(e.repeat||game.orbital.shot||game.transition)return
   game.input.keys.add(code)
-  if(/^Digit[123456]$/.test(code)){
+  if(/^Digit[1234567]$/.test(code)){
     const tool=Number(code.at(-1))-1
     if(career.hasTool(tool))game.select(tool)
     else overlay('shop')
   }
+  if(code==='KeyK')overlay('climate')
   if(code==='KeyB')overlay('shop')
   if(code==='KeyQ')game.orbital.toggle()
   if(code==='KeyN')overlay('worlds')
@@ -370,7 +381,7 @@ window.addEventListener('wheel',e=>{
   }
 },{passive:false})
 document.addEventListener('mousemove',e=>{
-  if(playing&&document.pointerLockElement===world){
+  if(playing&&pointer.locked()){
     // Ignore cursor warps until the first relative move. Some browsers repeat them on clicks.
     const delta=Math.hypot(e.movementX,e.movementY)
     if(!delta)return
@@ -398,8 +409,8 @@ function input(e){
   const target=e.currentTarget
   const mode=target.id
   if(e.pointerType==='mouse'&&target===world){
-    if(!locked){
-      if(!pointerFallback)lock()
+    if(!pointer.locked()){
+      pointer.request()
       mouseX=x;mouseY=y
       try{world.setPointerCapture(id)}catch{}
     }
@@ -415,7 +426,7 @@ function input(e){
 function drag(e){
   if(!playing)return
   const {clientX:x,clientY:y,pointerId:id}=e
-  if(e.pointerType==='mouse'&&!locked&&e.buttons&&e.target===world){
+  if(e.pointerType==='mouse'&&!pointer.locked()&&e.buttons&&e.target===world){
     game.aim(x-mouseX,y-mouseY);mouseX=x;mouseY=y
   }
   const f=fingers.get(id)

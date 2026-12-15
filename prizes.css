@@ -1,0 +1,64 @@
+#prizeShelf{
+ background:radial-gradient(#ffe79718 1px,transparent 1.2px) 0 0/5px 5px,linear-gradient(112deg,#351731,#592538);
+ color:var(--cream);padding:.84em 1em 1em;border-radius:.72em;margin-bottom:1em;border:2px solid var(--ink)
+}
+#prizeShelf header,#prizes b{display:flex;align-items:center;gap:.45em;color:var(--gold);font:800 1.27em/1 var(--face);letter-spacing:.04em;text-transform:uppercase}
+#prizeCount{margin-left:auto;background:var(--gold);color:var(--ink);font-size:.77em;padding:.32em .6em;border-radius:.3em;transform:skew(-6deg)}
+#prizeHelp{font-size:.91em;margin:.4em 0 .76em;line-height:1.26}
+#prizes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.83em}
+#prizes button{padding:.86em .69em;text-align:left;white-space:normal;gap:.7em;background:#ffc398;justify-content:start;box-shadow:0 .13em #1b101c;border-radius:.55em}
+#prizes [data-id=mega]{background:#cfb2eb}
+#prizes button>svg{width:2em;height:2em;stroke-width:1.9;rotate:-9deg}
+#prizes span{display:grid;justify-items:start;gap:.25em}
+#prizes strong{font:400 1.23em var(--heavy)}
+#prizes small{font:600 .91em/1.2 Barlow,sans-serif;letter-spacing:0;text-transform:none}
+#prizes b{margin-left:auto;white-space:nowrap;font-size:.94em;gap:.25em;border-radius:.29em;padding:.51em;color:var(--cream);background:var(--ink)}
+#prizes b svg{width:1em}
+#prizes button.claim b{background:#ffcf32;color:var(--ink);border:2px solid var(--ink);box-shadow:0 2px var(--ink)}
+#prizes .owned b{color:#8cffc8}
+#prizes button:enabled:hover{background:#fff4d2}
+#prizes button:disabled{cursor:default}
+#shop #keyCount{position:absolute;right:.4em;top:93%;color:var(--ink);background:var(--gold);font:800 .95em var(--face);padding:.11em .65em .17em;border-radius:.3em;transform:rotate(-4deg);border:2px solid var(--ink)}
+#hud #goal{
+  --progress:0%;display:flex;position:relative;align-items:center;gap:.85em;background:#32192fe8;
+  color:var(--cream);font:800 .585em/1 var(--face);letter-spacing:.035em;-webkit-text-stroke:0;
+  padding:.55em .75em .75em;border-radius:.3em;overflow:hidden;order:-1
+}
+#goal strong{color:var(--gold);white-space:pre}
+#goal i{position:absolute;left:0;bottom:0;height:.24em;background:var(--gold);width:var(--progress)}
+#remnant{position:absolute;transform:translate(-50%,-50%);color:var(--gold);text-align:center;filter:drop-shadow(0 1px 2px #32192f)}
+#remnant:before{content:'';display:block;margin:auto;width:.88em;height:.88em;border:.17em solid var(--gold);transform:rotate(45deg);background:var(--ink);border-radius:.1em}
+#remnant.edge:before{clip-path:polygon(0 0,100% 50%,0 100%,18% 50%);background:var(--gold);transform:rotate(var(--angle))}
+#remnant span{display:block;color:var(--cream);font:800 .94em var(--face);letter-spacing:.04em;background:var(--ink);margin-top:.4em;border-radius:.24em;padding:.13em .38em}
+#powerMeter{position:absolute;top:calc(50% + 2.45em);left:50%;transform:translateX(-50%) skew(-6deg);color:var(--cream);font:800 1.08em var(--face);padding:.28em .68em .49em;letter-spacing:.045em;background:var(--ink);border-radius:.26em;white-space:nowrap;overflow:hidden}
+#powerMeter:after{content:'';position:absolute;left:0;bottom:0;width:var(--wind);height:.24em;background:var(--gold)}
+#powerMeter.ready{color:var(--ink);background:var(--gold)}
+#arsenal button.mega:not(.active) svg{color:#e7adff}
+#arsenal button.mega.active{background:#dabaff}
+@media(min-width:761px) and (max-height:850px){
+ #dialog[data-panel=shop]{font-size:clamp(12.5px,1.95vmin,16px);padding-top:1.5em}
+ #dialog[data-panel=shop] #heading{margin-bottom:.46em}
+ #prizeShelf{padding:.78em .88em .85em}
+ #upgrades button,#prizes button{padding-top:.76em;padding-bottom:.76em}
+}
+@media(max-width:760px){
+ #prizes{grid-template-columns:1fr;gap:.58em}
+ #prizes button{padding:.63em}
+ #prizes button>svg{width:1.62em}
+ #prizeShelf{padding:.74em .7em .84em}
+ #hud #goal{font-size:.52em;gap:.45em}
+ #arsenal.expanded{gap:.23em}
+ #arsenal.expanded button{padding:0 .55em}
+}
+@media(max-width:470px){
+ #arsenal.expanded button{padding:0 .52em}
+ #hud #goal{font-size:.5em}
+ #hud #mult{gap:.25em}
+}
+@media(max-height:550px){
+ #hud #special{top:calc(var(--safe) + 10.1em)}
+ #hud #mult{gap:.22em}
+}
+@media(min-aspect-ratio:6/5) and (max-aspect-ratio:17/10){
+ #hud #arsenal.expanded button{padding:0 .43em}
+}

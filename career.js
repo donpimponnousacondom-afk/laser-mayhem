@@ -1,3 +1,5 @@
+import {districts} from './layout.js'
+const validZone=id=>Number.isInteger(id)&&id>=0&&id<districts.length
 export const upgrades=[
   {id:'saw',name:'Buzzsaw',icon:'saw',color:'#bbd569',cost:[650],tip:'Send a spinning disc straight through a floor.',tool:3},
   {id:'meteor',name:'Meteor',icon:'meteor',color:'#ff8561',cost:[3800],tip:'Call down a space rock on your crosshair.',tool:4},
@@ -7,6 +9,11 @@ export const upgrades=[
   {id:'jet',name:'Jetpack',icon:'jet',color:'#ffbe59',cost:[4200],tip:'Hold jump to rocket up. Fly at turbo speed.',toggle:true},
   {id:'cooling',name:'Rapid fire',icon:'rapid',color:'#ff8164',cost:[1200,5200,14500],tip:'Cut weapon cooldowns by 15% per level.'},
   {id:'profit',name:'Scrap bonus',icon:'cash',color:'#91ce73',cost:[2200,11500,34500],tip:'Earn 50% more per block with each level.'}
+]
+// The two final upgrades share one currency, awarded only by a full clear.
+export const prizes=[
+  {id:'punch',name:'Haymaker',icon:'fist',tip:'Hold to charge, release to punch. Aim down to rip up the street.',tool:6},
+  {id:'mega',name:'Supermassive',icon:'well',tip:'Enlarge black holes to swallow whole buildings. Longer cooldown.',toggle:true}
 ]
 export const cash=n=>'$'+n.toLocaleString('en-US')
 const saveKey='mayhem.career.v2'
@@ -26,12 +33,20 @@ export class Career {
       this.level[entry.id]=Math.min(entry.cost.length,clean(data.level?.[entry.id]))
       if(entry.toggle)this.off[entry.id]=!!data.off?.[entry.id]
     }
+    this.clears=Array.isArray(data.clears)?[...new Set(data.clears.filter(validZone))].slice(0,prizes.length):[]
+    let earned=this.clears.length
+    for(const entry of prizes){
+      const owned=earned>0&&data.level?.[entry.id]===1
+      this.level[entry.id]=owned?1:0
+      if(owned)earned--
+      if(entry.toggle)this.off[entry.id]=owned&&!!data.off?.[entry.id]
+    }
     this.fraction=0;this.pending=false
   }
   save(){
     if(!this.pending)return
-    const {wallet,level,off,strikes}=this
-    try{this.storage.setItem(saveKey,JSON.stringify({wallet,level,off,strikes}));this.pending=false}catch{}
+    const {wallet,level,off,strikes,clears}=this
+    try{this.storage.setItem(saveKey,JSON.stringify({wallet,level,off,strikes,clears}));this.pending=false}catch{}
   }
   giveStrike(){this.strikes=1;this.pending=true;this.save()}
   useStrike(){
@@ -49,8 +64,26 @@ export class Career {
   }
   get cooldown(){return 1-.15*this.level.cooling}
   active(id){return !!this.level[id]&&!this.off[id]}
-  hasTool(i){return i>=0&&i<3 || this.active(upgrades.find(entry=>entry.tool===i)?.id)}
+  get keys(){return this.clears.length-this.level.punch-this.level.mega}
+  clearDistrict(key){
+    if(!validZone(key)||this.clears.length>=prizes.length||this.clears.includes(key))return false
+    this.clears.push(key)
+    this.pending=true;this.save()
+    return true
+  }
+  hasTool(i){
+    if(i===6)return this.active('punch')
+    return i>=0&&i<3 || this.active(upgrades.find(entry=>entry.tool===i)?.id)
+  }
   buy(id){
+    const special=prizes.find(a=>a.id===id)
+    if(special){
+      if(this.level[id]&&special.toggle)this.off[id]=!this.off[id]
+      else if(this.level[id]||this.keys<1)return false
+      else this.level[id]=1
+      this.pending=true;this.save()
+      return true
+    }
     const item=upgrades.find(a=>a.id===id)
     if(!item)return false
     const n=this.level[id]

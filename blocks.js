@@ -1,8 +1,9 @@
 import * as T from 'three'
-import {paintFacade,signage} from './facade.js'
+import {paintFacade,signage,cityLight,lamps,lightCode} from './facade.js'
 import {construct} from './architecture.js'
 
 import R from '@dimforge/rapier3d-compat'
+import {GroundPhysics} from './ground-physics.js'
 import {lots,HALF} from './layout.js'
 import {proxy,lodMaterial} from './lod.js'
 export {lots}
@@ -32,10 +33,14 @@ const box=new T.BoxGeometry()
 const {position,normal,uv}=box.attributes
 // Only exposed faces go to the renderer. Glass is shaded in the same pass.
 const surface=new T.MeshLambertMaterial({vertexColors:true})
+export function setCityLight(mode,wet=0){
+  cityLight.value.set(mode==='neon'?3:mode==='night'?2:mode==='day'?1:0,wet)
+}
 surface.onBeforeCompile=s=>{
+  s.uniforms.cityLight=cityLight
   s.uniforms.signSheet={value:signage()}
-  s.vertexShader='attribute vec3 panel; varying vec3 vPanel; varying vec3 vWorld;\n'+s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPanel=panel; vWorld=(modelMatrix*vec4(position,1.)).xyz;')
-  s.fragmentShader='uniform sampler2D signSheet; varying vec3 vPanel; varying vec3 vWorld;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
+  s.vertexShader='attribute vec4 panel; varying vec4 vPanel; varying vec3 vWorld;\n'+s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPanel=panel; vWorld=(modelMatrix*vec4(position,1.)).xyz;')
+  s.fragmentShader=lamps+'uniform sampler2D signSheet; varying vec4 vPanel; varying vec3 vWorld;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
     vec2 distEdge = min(vPanel.xy,1.-vPanel.xy);
     float edge=min(distEdge.x,distEdge.y);
     float af = max(.004,fwidth(edge));
@@ -61,20 +66,23 @@ surface.onBeforeCompile=s=>{
       }
       outgoingLight*=mix(.48,1.,smoothstep(.026-af,.026+af,edge));
       outgoingLight+=vec3(.065,.052,.045)*smoothstep(.91,.97,vPanel.y);
+      if(cityLight.x==1.)outgoingLight+=vec3(.035,.115,.214)*(.2+sheen)+.16*gleam;
+      outgoingLight+=cityLight.y*(fine+.44*gleam)*vec3(.09,.18,.23);
     }else{
       outgoingLight*=mix(.84,1.,smoothstep(.008-af,.008+af,edge));
     }
+    if(cityLight.x>=2.)outgoingLight=afterDark(outgoingLight,diffuseColor.rgb,vPanel.xy,floor(vPanel.w+.5),false);
     #include <opaque_fragment>`)
 }
 function bake(a,indices,marks) {
   let faces=0
   for(let i of indices)if(a[i])for(let s of steps)if(!a[i+s])faces++
-  const pos=new Float32Array(faces*12),norm=new Int8Array(faces*12),color=new Uint8Array(faces*12),panel=new Uint8Array(faces*12)
+  const pos=new Float32Array(faces*12),norm=new Int8Array(faces*12),color=new Uint8Array(faces*12),panel=new Uint8Array(faces*16)
   const idx=faces<16384?new Uint16Array(faces*6):new Uint32Array(faces*6)
-  let n=0,f=0
+  let n=0,f=0,t=0
   for(let i of indices){
     const c=a[i]; if(!c)continue
-    const x=X(i),y=Y(i)+.5,z=Z(i)
+    const x=X(i),y=Y(i)+.5,z=Z(i),code=lightCode(c,x,y-.5,z,marks,a,i)
     for(let s=0;s<6;s++){
       const outside=i+steps[s]
       if(a[outside])continue
@@ -91,9 +99,10 @@ function bake(a,indices,marks) {
         if(a[outside+v])ao-=.2
         if(a[outside+u+v])ao-=.11
         color[n]=255*srgb[(c>>16)&255]*ao;color[n+1]=255*srgb[(c>>8)&255]*ao;color[n+2]=255*srgb[c&255]*ao
-        panel[n]=sign?sign[uv.getX(k)]:uv.getX(k)
-        panel[n+1]=sign?sign[2+uv.getY(k)]:uv.getY(k)
-        panel[n+2]=sign?3:pane
+        panel[t++]=sign?sign[uv.getX(k)]:uv.getX(k)
+        panel[t++]=sign?sign[2+uv.getY(k)]:uv.getY(k)
+        panel[t++]=sign?3:pane
+        panel[t++]=sign?56+(marks.lights?.hue||0):code
         n+=3
       }
       idx[f++]=base;idx[f++]=base+2;idx[f++]=base+1;idx[f++]=base+2;idx[f++]=base+3;idx[f++]=base+1
@@ -103,7 +112,7 @@ function bake(a,indices,marks) {
   geo.setAttribute('position',new T.BufferAttribute(pos,3))
   geo.setAttribute('normal',new T.BufferAttribute(norm,3,true))
   geo.setAttribute('color',new T.BufferAttribute(color,3,true))
-  geo.setAttribute('panel',new T.BufferAttribute(panel,3))
+  geo.setAttribute('panel',new T.BufferAttribute(panel,4))
   geo.setIndex(new T.BufferAttribute(idx,1))
   geo.computeBoundingBox();geo.computeBoundingSphere()
   return geo
@@ -243,7 +252,11 @@ class Rubble {
     for(let i=0;i<this.parts.length;i++){
       const a=this.parts[i]
       if(a.dead)continue
-      if((a.age+=dt)>=a.ttl+1){
+      // A mega well consumes loose rubble once it crosses the event horizon.
+      // Structural pieces are still carved by City.blast and scored there.
+      const swallowed=well?.mega&&
+        (well.x-a.x)**2+(well.y-a.y)**2+(well.z-a.z)**2 < well.coreSq
+      if(swallowed||(a.age+=dt)>=a.ttl+1){
         a.dead=true
         mesh.setMatrixAt(i,matrix.makeScale(0,0,0))
         dirty=true
@@ -253,17 +266,17 @@ class Rubble {
       const shrink=min(1,max(0,a.ttl+1-a.age))
       if(well){
         const x=well.x-a.x,y=well.y-a.y,z=well.z-a.z,l=x*x+y*y+z*z
-        if(l<1600){
+        if(l<(well.mega?6400:1600)){
           a.rest=false
-          const force=dt*2250/(l+9)
+          const force=well.mega?dt*10600/(l+85):dt*2250/(l+9)
           a.vx+=(x+.45*z)*force;a.vz+=(z-.45*x)*force;a.vy+=(y+2)*force
         }
       }
       if(a.rest){
         // Recompute contacts bottom-up as older stones shrink or are scattered.
-        const cell=round(a.x)+300+(round(a.z)+300)*600
+        const cell=floor(a.x)+300+(floor(a.z)+300)*600
         const base=min(2.35,this.settled[cell])
-        const level=base+.48*a.sy*shrink
+        const level=(world.terrain?.heightAt(a.x,a.z)??0)+base+.48*a.sy*shrink
         if(abs(level-a.y)>.002){
           if(level<a.y-.20){a.rest=false;a.vy=0}
           else {a.y=level;dirty=true}
@@ -277,14 +290,20 @@ class Rubble {
         a.vx*=drag;a.vy*=drag;a.vz*=drag
         a.x+=a.vx*dt;a.y+=a.vy*dt;a.z+=a.vz*dt
         if(a.s>.38&&a.age>.04)this.collide(a,i,offset)
-        const cell=round(a.x)+300+(round(a.z)+300)*600
-        const terrain=abs(a.x)<HALF&&abs(a.z)<HALF?min(2.35,this.heights[cell]):-5
-        const floorY=terrain+a.sy*.48
+        const inland=abs(a.x)<HALF&&abs(a.z)<HALF
+        let terrain=world.terrain?.heightAt(a.x,a.z)??0
+        if(terrain>oy+.2&&inland){
+          // A speck below street level bounces off the vertical cut face.
+          a.x=ox;a.z=oz;a.vx*=-.46;a.vz*=-.46
+          terrain=world.terrain?.heightAt(ox,oz)??0
+        }
+        const cell=floor(a.x)+300+(floor(a.z)+300)*600
+        const floorY=(inland?terrain+min(2.35,this.heights[cell]):-18)+a.sy*.48
         if(a.y<floorY){
           a.y=floorY
           if(a.vy<0)a.vy*=-.29
           a.vx*=.66;a.vz*=.66;a.spin*=.6
-          if(floorY<0){a.age=a.ttl+1}
+          if(!inland){a.age=a.ttl+1}
           else if(a.vy<1.6&&abs(a.vx)+abs(a.vz)<2){
             a.rest=true;a.r.setFromAxisAngle(up,a.axis.x*3);a.spin=0
             this.settled[cell]+=a.sy*.96
@@ -358,7 +377,9 @@ export class City {
     this.time=0;this.acc=0
     this.world=new R.World(vec(0,-23,0))
     this.world.numSolverIterations=4
-    this.world.createCollider(R.ColliderDesc.cuboid(HALF,.25,HALF).setTranslation(0,-.25,0).setFriction(.87))
+    this.terrain=island.terrain
+    if(this.terrain)this.ground=new GroundPhysics(this.world,this.terrain)
+    else this.world.createCollider(R.ColliderDesc.cuboid(HALF,.25,HALF).setTranslation(0,-.25,0).setFriction(.87))
     this.view(this.focus,true)
   }
   // Standing structures acquire a physics collider when a falling body gets close.
@@ -432,7 +453,8 @@ export class City {
   }
   trace(o,d,maxDist=245){
     let t=maxDist
-    if(d.y<0&&o.y>=0)t=min(t,-o.y/d.y)
+    if(this.terrain)t=min(t,this.terrain.raycast(o,d,t))
+    else if(d.y<0&&o.y>=0)t=min(t,-o.y/d.y)
     t=min(t,this.island.raycast(o,d,t))
     this.target=null
     for(const b of this.towers){
@@ -455,6 +477,31 @@ export class City {
     }
     return t
   }
+  excavate(center,r,force,kind){
+    if(!this.terrain)return 0
+    // A ground hit drives a compact core down, while orbital impacts
+    // and slams displace a wide bowl. Grazing wall hits just chip the road.
+    const depth=r*(kind==='saw'?.48:kind==='laser'?1.06:kind==='slam'?.85:kind==='impact'?.6:.79)
+    if(center.y>=depth)return 0
+    const n=this.terrain.carve(center,r,depth)
+    if(!n)return 0
+    const dust=Math.ceil(min(220,Math.sqrt(n)*3))
+    const speed=min(24,abs(force)*.72+3),inward=force<0?-1:1
+    for(let i=0;i<dust;i++){
+      const angle=i*2.39996,dx=Math.cos(angle),dz=Math.sin(angle)
+      const dist=r*Math.sqrt(random())*.88
+      const x=center.x+dx*dist,z=center.z+dz*dist
+      const ground=this.terrain.heightAt(x,z)
+      if(!ground)continue
+      const y=max(ground+.3,min(.1,center.y+random()*.6))
+      const tint=ground<-7?(i%9===0?0x41bdb4:0x564161):i%5===0?0x564350:i%3===0?0xe8a360:0xa75944
+      const v=speed*(.28+random()*.68)
+      this.rubble.spawn(x,y,z,tint,inward*dx*v,v*(.55+random()),inward*dz*v,.17+random()*.61)
+    }
+    this.changed=true
+    this.report('dig',center,r,n)
+    return n
+  }
   // One common carving path for fixed and rotated grids. The saw cuts a thin plane.
   blast(center,r,force,kind='blast',axis=null,except=null){
     let n=0,glazed=0
@@ -467,6 +514,7 @@ export class City {
         this.rubble.scatter(p.set(b.x+(random()-.5)*b.w,b.y+(random()-.5)*b.h,b.z+(random()-.5)*b.d),b.color,center,r,force,null,false,kind==='kinetic')
       }
     }
+    const dug=this.excavate(center,r,force,kind)
     for(let b of this.towers.concat(this.chunks)){
       if(!b.cells.length||b===except||(kind==='impact'&&b===this.held))continue
       if(!b.com && (abs(center.x-b.lot[0])>r+11||abs(center.z-b.lot[1])>r+11))continue
@@ -507,7 +555,7 @@ export class City {
       this.report('damage',center,n,glazed,props.length)
     }
     this.onBlast?.(center,r,kind)
-    return n+props.length
+    return n+props.length+dug
   }
   releasePiece(source,cells,velocity,angular,fractures=0){
     // Leave structural pieces indefinitely. Only crumbs become short-lived particles.
@@ -538,6 +586,37 @@ export class City {
     this.world.removeRigidBody(b.body);b.body=null
     this.scene.remove(b.mesh);b.mesh.geometry.dispose()
   }
+  anchored(b,i){
+    if(!this.terrain)return true
+    // Wall voxels are centred on integers, so four soil columns touch
+    // each footprint. Keep support until the last corner is excavated.
+    const x=b.lot[0]+X(i),z=b.lot[1]+Z(i),t=this.terrain
+    return !t.heightAt(x-.25,z-.25)||!t.heightAt(x+.25,z-.25)||
+      !t.heightAt(x-.25,z+.25)||!t.heightAt(x+.25,z+.25)
+  }
+  syncGround(){
+    const dirty=this.ground.sync()
+    if(!dirty.length)return
+    // Static colliders have no parent body. Explicitly wake sleeping
+    // sections above the changed tiles before physics filters them out.
+    for(const b of this.chunks)if(b.body.isSleeping()){
+      const {min:l,max:h}=b.box
+      if(dirty.some(id=>{
+        const x=(id%32)*18-288,z=(id>>5)*18-288
+        return h.x>=x&&h.z>=z&&l.x<=x+18&&l.z<=z+18
+      }))b.body.wakeUp()
+    }
+    for(const id of dirty){
+      // Each tile belongs to exactly one quarter of a building lot.
+      const b=this.towers[this.grid[((id%32)>>1)+(id>>6)*16]]
+      if(!b||b.dirty||!b.cells.length)continue
+      for(let i=0;i<P;i++)if(b.a[i]&&!this.anchored(b,i)){
+        b.hit=vec(X(i),0,Z(i))
+        b.dirty=b.changed=true
+        break
+      }
+    }
+  }
   // Support combines true connected components with a simple estimate of how
   // far the surviving cross-section is offset from the floors it carries.
   supports(b) {
@@ -545,9 +624,10 @@ export class City {
     const {a,cells,rows}=b
     let top=0
     const counts=new Uint16Array(H),sx=new Int32Array(H),sz=new Int32Array(H)
-    for(let i=0;i<P;i++)if(a[i]&&seen[i]!==stamp)flood(a,i)
+    for(let i=0;i<P;i++)if(a[i]&&seen[i]!==stamp&&this.anchored(b,i))flood(a,i)
     for(let i of cells)if(a[i]&&seen[i]===stamp){
       const y=Y(i)
+      if(!y&&!this.anchored(b,i))continue
       counts[y]++;sx[y]+=X(i);sz[y]+=Z(i);top=max(top,y)
     }
     let cut=H,rx=0,rz=0
@@ -622,7 +702,7 @@ export class City {
     // over that span. Rapier hard CCD can trap on recycled voxel colliders.
     b.body.setSoftCcdPrediction(.9)
     b.thrown=false
-    this.grip={cool:0,at:null,goal:null,speed:0,source:null}
+    this.grip={cool:0,at:null,goal:null,speed:0,source:null,prevY:b.com.y,down:0}
     b.body.wakeUp()
   }
   grab(origin,direction){
@@ -693,14 +773,16 @@ export class City {
   }
   // Use the contact on the actual rotated voxels. Prefer walls over terrain
   // when a section is dragging on the ground as it hits a building.
-  contact(b,allowFloor){
+  contact(b,allowFloor,floorOnly=false){
     const col=b.body.collider(0)
     let at=null,wall=null,nearest=Infinity
     this.world.contactPairsWith(col,other=>{
       const target=other.parent()?.userData
+      if(floorOnly&&target)return
       if(!target&&(!allowFloor||wall))return
       if(target===this.held||(b===this.held&&target===this.grip.source))return
       this.world.contactPair(col,other,m=>{
+        if(floorOnly&&abs(m.normal().y)<.56)return
         for(let i=0;i<m.numSolverContacts();i++){
           const d=m.solverContactDist(i)
           if(d>.04||(d>=nearest&&(wall||!target)))continue
@@ -711,6 +793,40 @@ export class City {
       })
     })
     return at?{at,wall}:null
+  }
+  slam(b,at,speed){
+    // Break the contact end to rubble, then split the rest on a slanted
+    // seam. Retain the biggest connected shard for a second pile drive.
+    const count=b.cells.length,held=this.held===b
+    const radius=min(16,(1.25+.85*Math.cbrt(count))*(.7+min(speed,54)*.009))
+    this.blast(at,radius,10+speed*.28,'slam',null,b)
+    this.report('slam',at,radius,count)
+    const axis=vec(.88,.16,-.45).normalize()
+    const sides=[[],[]]
+    const center=b.com
+    const plane=axis.dot(center)+.31
+    const crush=at.y+max(.67,(center.y-at.y)*.64)
+    const fragments=b.fractures+1
+    this.removeChunk(b)
+    for(const i of b.cells){
+      const point=worldPoint(b,i,p)
+      if(count<12||point.y<crush+.18*(point.z-center.z)){
+        this.rubble.scatter(point,b.a[i],at,radius,12+speed*.18,null,count<350)
+        b.a[i]=0;this.broken++
+      }else sides[axis.dot(point)<plane?0:1].push(i)
+    }
+    const groups=sides.flatMap(components).sort((a,b)=>b.length-a.length)
+    for(const part of groups){
+      const sign=axis.dot(worldPoint(b,part[0],p))<plane?-1:1
+      const push=axis.clone().multiplyScalar(sign*min(11,2+speed*.13))
+      push.y=2+speed*.09
+      const child=this.releasePiece(b,part,push,vec(.83,sign*.91,sign*1.1),fragments)
+      if(child&&held&&!this.held){
+        this.pickUp(child)
+        this.grip.cool=.2
+        this.grip.low=child.com.y
+      }
+    }
   }
   swing(b){
     const g=this.grip
@@ -742,8 +858,11 @@ export class City {
     for(const b of this.chunks){
       if(b===this.held&&this.holdGoal){
         this.driveGrip(b,dt)
-      }else if(well&&well.distanceToSquared(b.com)<1024){
-        b.body.setLinvel(b.vel.addScaledVector(q.subVectors(well,b.com).normalize(),dt*62),true)
+      }else if(well&&well.distanceToSquared(b.com)<(well.mega?6400:1024)){
+        const pull=well.mega?148:62
+        b.vel.addScaledVector(q.subVectors(well,b.com).normalize(),dt*pull)
+        if(well.mega)b.vel.clampLength(0,78)
+        b.body.setLinvel(b.vel,true)
       }
       if(b.body.isSleeping())continue
       b.age+=dt
@@ -770,6 +889,32 @@ export class City {
         this.removeChunk(b)
         continue
       }
+      if(this.ground&&!b.dirty){
+        // Use actual pre-contact descent instead of the grip's requested
+        // speed. Holding a still object against the ground must not drill.
+        const held=b===this.held
+        if(held&&this.grip.low!=null){
+          this.grip.low=min(this.grip.low,b.com.y)
+          if(b.com.y>this.grip.low+1.15)this.grip.low=null
+        }
+        const gloved=held||b.thrown
+        const armed=held?!this.grip.source&&this.grip.low==null:b.thrown||(!b.fractures&&b.cells.length>260)
+        const speed=held?this.grip.down:max(b.descent||0,b.thrown?-old.y:0)
+        if(held){
+          // Average the real vertical travel over several ticks. The spring
+          // can produce a single fast solver correction while resting.
+          const g=this.grip
+          g.down=max(0,g.down*.72+.28*(g.prevY-b.com.y)/dt)
+          g.prevY=b.com.y
+        }else b.descent=max(-b.vel.y,speed*.78)
+        if(armed&&speed>(gloved?11:22)&&b.vel.y-old.y>2){
+          const hit=this.contact(b,true,true)
+          if(hit){
+            impacts.push({b,...hit,strength:speed,slam:true})
+            continue
+          }
+        }
+      }
       if(b===this.held)continue
       const change=old.distanceTo(b.vel)
       const collision=change>5.5&&b.age>.13&&this.time-b.lastImpact>.65
@@ -783,9 +928,10 @@ export class City {
       const strength=thrown&&hit.wall?max(change,old.length()):change
       impacts.push({b,...hit,strength})
     }
-    if(this.held)this.swing(this.held)
-    for(const {b,at,wall,strength} of impacts){
+    if(this.held&&!impacts.some(hit=>hit.b===this.held))this.swing(this.held)
+    for(const {b,at,wall,strength,slam} of impacts){
       if(b.dirty||!b.body)continue
+      if(slam){this.slam(b,at,strength);continue}
       const count=b.cells.length
       if(count>=25)this.report('crash',at,min(8,1+Math.cbrt(count)*.45),count)
       if(wall&&strength>8&&(count>20||b.thrown)){
@@ -798,6 +944,7 @@ export class City {
   }
   step(dt,well){
     this.time+=dt
+    if(this.ground)this.syncGround()
     this.rubble.update(dt,this,well)
     for(const b of this.towers)if(b.dirty)this.supports(b)
     for(const b of this.chunks.slice())if(b.dirty)this.recut(b)
@@ -821,6 +968,7 @@ export class City {
     }
   }
   restore(data){
+    this.ground?.sync()
     this.broken=data.broken;this.down=data.down
     for(const body of data.bodies){
       const source=this.towers[body.owner]
@@ -855,7 +1003,7 @@ export class City {
     }
     this.broken=0;this.down=0;this.acc=0
     this.view(vec(8,24,69),true)
-    this.rubble.reset();this.island.reset();this.changed=true
+    this.rubble.reset();this.island.reset();this.ground?.sync();this.changed=true
   }
 }
 

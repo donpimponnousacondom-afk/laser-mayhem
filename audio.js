@@ -22,6 +22,12 @@ const weather = {
   reward: [47.26, 1.95], wrist: [49.33, .93], siren: [50.38, 5.04],
   reentry: [55.54, 2.64], kinetic: [58.3, 7.31]
 }
+// Leave 2 ms of preroll on the sharpest hits so MP3 decoder alignment
+// never cuts into their attack.
+const rumble = {
+  windup: [.098, .775], punch: [.993, 2.38, 2], slam: [5.993, 2.18, 3],
+  void: [12.893, 4.20], implosion: [17.213, 3.43]
+}
 // These tracks follow the orbital sequence's real-time clock.
 const locked = name => name === 'siren' || name === 'reentry' || name === 'kinetic'
 
@@ -64,7 +70,12 @@ const profile = {
   wrist:    [ .52, .12,  .042,  0, 2],
   siren:    [ .56, .60,   0,    0, 1],
   reentry:  [1.11, .38,   0,  340, 1],
-  kinetic:  [1.69, .35,   0,  260, 2]
+  kinetic:  [1.69, .35,   0,  260, 2],
+  windup:   [ .55, .28,  .04,   0, 1],
+  punch:    [1.47, .24,  .06,   0, 2],
+  slam:     [1.06, .16,  .09,  45, 3],
+  void:     [ .96, .29,    0, 108, 1],
+  implosion:[1.44, .42, .036, 120, 1]
 }
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
@@ -73,6 +84,7 @@ const random = amount => (Math.random() * 2 - 1) * amount
 const sprite = new URL('./sounds/mix.mp3', import.meta.url)
 const gearSprite = new URL('./sounds/gear.mp3', import.meta.url)
 const stormSprite = new URL('./sounds/storm.mp3', import.meta.url)
+const rumbleSprite = new URL('./sounds/rumble.mp3', import.meta.url)
 const loadBank = url => fetch(url).then(response => {
   if (!response.ok) throw Error('Could not load sound effects')
   return response.arrayBuffer()
@@ -103,7 +115,8 @@ export class Sound {
     this.banks = [
       {url:sprite, timings:cues, pending:loadBank(sprite)},
       {url:gearSprite, timings:gear, pending:loadBank(gearSprite)},
-      {url:stormSprite, timings:weather, pending:loadBank(stormSprite)}
+      {url:stormSprite, timings:weather, pending:loadBank(stormSprite)},
+      {url:rumbleSprite, timings:rumble, pending:loadBank(rumbleSprite)}
     ]
     this.volume = .85
     this.voices = new Set()
@@ -209,13 +222,20 @@ export class Sound {
     const c = this.ctx
     // Preserve the warning and approach playheads even during a long pause.
     // The shop can still play sounds over the muted game bus.
-    for (const v of this.voices) if (weather[v.name] && !v.stopping) {
-      const rate = v.pitch * (locked(v.name) ? 1 : this.speed)
+    for (const v of this.voices) if ((weather[v.name] || v.name === 'void') && !v.stopping) {
+      const rate = this.rate(v.name, v.pitch)
       v.src.playbackRate.cancelScheduledValues(c.currentTime)
       v.src.playbackRate.setValueAtTime(paused ? 0 : rate, c.currentTime)
     }
     this.master.gain.setTargetAtTime(paused ? 0 : this.volume, c.currentTime, .019)
     if (!paused && c.state !== 'running') c.resume().catch(() => {})
+  }
+
+  rate(name, pitch) {
+    // The intake builds over 4.2 seconds, then cuts out a beat before
+    // release. Keep it on the simulation clock even as time slows down.
+    if (name === 'void') return this.speed < 1 ? .24 : 1
+    return pitch * (name === 'buy' || locked(name) ? 1 : this.speed)
   }
 
   play(name, index, looping, level, pitch, pos, ref, pan=0) {
@@ -224,7 +244,7 @@ export class Sound {
     const v = {name, src, gain, lr, pos, ref, pitch, level, start:now}
     src.buffer = this.bank[name][index]
     src.loop = looping
-    src.playbackRate.value = pitch * (name === 'buy' || locked(name) ? 1 : this.speed)
+    src.playbackRate.value = this.rate(name, pitch)
     lr.pan.value = pan
     gain.gain.value = looping ? 0 : level
     if (pos && ref) {
@@ -245,7 +265,7 @@ export class Sound {
       gain.disconnect()
       lr.disconnect()
     }
-    const delay = looping || locked(name) ? 0 : Math.min(.13, (v.range || 0) / 860)
+    const delay = looping || locked(name) || name === 'void' ? 0 : Math.min(.13, (v.range || 0) / 860)
     src.start(now + delay, looping ? Math.random() * src.buffer.duration : 0)
     return v
   }
@@ -284,6 +304,12 @@ export class Sound {
   event(name, pos=null, intensity=1) {
     if ((this.paused && name !== 'buy') || !profile[name] || intensity <= 0) return
     if (name === 'buy' && this.ctx?.state !== 'running') this.unlock()
+    // A quick tap can release while the glove is still winding back.
+    // Fade the lead-in so the first impact has a clear attack.
+    if (name === 'punch' || name === 'implosion') {
+      const lead = name === 'punch' ? 'windup' : 'void'
+      for (const v of this.voices) if (v.name === lead) this.stop(v)
+    }
     if (!this.bank?.[name]) {
       if (this.ctx && this.intro.length < 16)
         this.intro.push({name, pos:point(pos), intensity, time:this.ctx.currentTime})
@@ -386,9 +412,9 @@ export class Sound {
 
   resetStorm() {
     this.storm(0)
-    for (const v of this.voices) if (weather[v.name]) this.stop(v)
+    for (const v of this.voices) if (weather[v.name] || rumble[v.name]) this.stop(v)
     for (const name in weather) delete this.last[name]
-    this.intro = this.intro.filter(q => !weather[q.name])
+    this.intro = this.intro.filter(q => !weather[q.name] && !rumble[q.name])
   }
 
   update(dt, pos, forward, slow=false) {
@@ -400,7 +426,7 @@ export class Sound {
     if (speed !== this.speed) {
       this.speed = speed
       for (const v of this.voices) if (v.name !== 'buy' && !locked(v.name)) {
-        v.src.playbackRate.setTargetAtTime(speed*v.pitch, t, .063)
+        v.src.playbackRate.setTargetAtTime(this.rate(v.name, v.pitch), t, .063)
       }
     }
     if (t < this.panTime) return

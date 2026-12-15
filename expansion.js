@@ -3,6 +3,14 @@ import './expansion.css'
 const $=id=>document.getElementById(id)
 const text=(el,v)=>{if(el.textContent!==v)el.textContent=v}
 const notes=[
+  ['2.3.0','Groundbreakers',[
+    'Press K or tap the weather icon to change the light and weather. Try Neon City in the rain, or let each island choose its own forecast.',
+    'Click the game to recover mouse look when the browser drops a lock request.',
+    'Smash a wall into the road with the grav glove. Fast slams split the wall and gouge a crater. Lift the surviving piece and do it again.',
+    'Dig through asphalt and rock. Walk into a crater, drop a building into it or hold jump to climb out.',
+    'Bring down every building in a district for one shop key. Pick Haymaker or Supermassive. Clear a different district to earn the second key.',
+    'Hold and release Haymaker to punch through a row of buildings. Punch down at full charge to rip up the street. Toggle Supermassive in the shop to change the size of your black holes.'
+  ]],
   ['2.2.0','Wish You Were Here',[
     'The island got a sunset, the hotels got new signs and a gull got the worst seat in town.',
     'Each district has its own colors. Look for hand-painted details on your gear and try taking a souvenir off a building with the grav glove.',

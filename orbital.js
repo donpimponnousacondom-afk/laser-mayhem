@@ -5,9 +5,7 @@ import {Storm} from './storm.js'
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const {min,max,sin,cos,random}=Math
 const smooth=(a,b,t)=>T.MathUtils.smoothstep(t,a,b)
-const clear=new T.Color(0xffc4a0),cloud=new T.Color(0x795683),cold=new T.Color(0x6a83af)
-const skylight=new T.Color(0xffe2d4),bounce=new T.Color(0xb98dba),sunlight=new T.Color(0xffdeb0)
-const overcast=new T.Color(0xbfb5f5),stormBounce=new T.Color(0xb57aaa),stormSun=new T.Color(0xdbf8ff)
+import {Climate} from './light.js'
 export const SIGNAL=1200
 export class Orbital {
   constructor(game){
@@ -35,6 +33,7 @@ export class Orbital {
     const {sector,city,sound}=this.g
     this.invasion=new Invasion(sector,city,sound)
     this.storm=new Storm(sector,sound)
+    this.climate=new Climate(this.g)
     city.invasion=this.invasion
     this.reset()
   }
@@ -68,15 +67,15 @@ export class Orbital {
     }
     g.city.release()
     g.sound.laser(false);g.sound.event('wrist')
-    g.bore=null;g.input.tap=g.input.fire=false
+    g.windup=0;g.bore=null;g.input.tap=g.input.fire=false
     this.aiming=true
     g.ui.toast('')
-    g.ui.select(6)
+    g.ui.select(7)
     g.ui.tip('')
   }
   targetMode(dt){
     const g=this.g,{camera,forward,city,input}=g
-    g.rig.update(dt,camera.aspect,6,0,0,g.speed,g.time,0)
+    g.rig.update(dt,camera.aspect,7,0,0,g.speed,g.time,0)
     const d=city.trace(camera.position,forward,245)
     this.target.copy(camera.position).addScaledVector(forward,d>=245?92:d)
     this.target.y=.24
@@ -146,23 +145,8 @@ export class Orbital {
     const storm=this.active||this.incoming>0
     this.rain=T.MathUtils.clamp(this.rain+(storm?.44:-.36)*dt,0,1)
   }
-  light(dt){
-    const g=this.g,{camera,scene,sun,hemi}=g
-    const a=this.rain,s=this.space
-    this.storm.update(dt,g.time,camera,a,s)
-    g.sound.storm(a)
-    const flash=this.storm.flash
-    hemi.color.copy(skylight).lerp(overcast,a)
-    hemi.groundColor.copy(bounce).lerp(stormBounce,a)
-    sun.color.copy(sunlight).lerp(stormSun,a)
-    hemi.intensity=1.65-.38*a+flash*.8
-    sun.intensity=2.45-1.42*a+flash*2.35
-    scene.fog.color.copy(clear).lerp(cloud,a).lerp(cold,s)
-    scene.fog.near=70-a*15+s*545
-    scene.fog.far=317-a*82+s*1050
-    scene.background.copy(scene.fog.color)
-    camera.far=1850;camera.near=.07+s*.45
-    camera.updateProjectionMatrix()
+  light(dt,preview=false){
+    this.climate.light(this,dt,preview)
   }
   film(dt){
     const g=this.g,{camera:c,city}=g,m=this.shot
