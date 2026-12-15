@@ -310,7 +310,8 @@ class Pool {
 export class Effects {
   constructor(scene) {
     const uniforms=this.uniforms={clock:{value:0}}
-    this.clouds=new Batch(scene,plane,720,0,uniforms,pyroVs,pyroFs)
+    // Room for the pooled puffs plus a full mushroom cloud.
+    this.clouds=new Batch(scene,plane,1120,0,uniforms,pyroVs,pyroFs)
     this.halo=new Batch(scene,plane,320,61,uniforms,haloVs,haloFs)
     this.streaks=new Batch(scene,plane,1420,62,uniforms,lineVs,lineFs)
     this.beams=new Batch(scene,plane,8,63,uniforms,lineVs,lineFs)
@@ -419,6 +420,138 @@ export class Effects {
       const w=r*(.002+.003*(i%3))*Math.sin(phase*Math.PI)
       this.streaks.put(x+(q+r*.14)*Math.cos(theta-.19), y+yy*(q+r*.14)*.45,z+(q+r*.14)*Math.sin(theta-.19),0,
         x+q*Math.cos(theta),y+yy*q*.45,z+q*Math.sin(theta),w,.76,.35,1,1)
+    }
+  }
+
+  // A funnel of wind strokes that widens with height and snakes as it climbs.
+  // The spiral matches the blasts in payloads.js, so cuts follow the visible column.
+  twister(point,time,fade){
+    const {x,y,z}=point
+    const n=210
+    for(let i=0;i<n;i++){
+      const h=i/n
+      const lean=Math.sin(time*.9+h*2.4)*h*h*6
+      const cx=x+lean, cz=z+Math.cos(time*.7+h*2)*h*h*4.5
+      const yy=y+h*64+.7*Math.sin(time*2.3+i)
+      const r=(1.6+h*3.8+h*h*16)*fade
+      const spin=time*(6.6-3.6*h)+i*2.39996
+      const arc=.5+.22*(i%3)
+      const w=(.38+h*1.7)*fade
+      // Mostly dusty violet strokes so the column reads against a bright sky,
+      // with a few pale ones catching the light.
+      const light=i%4===0
+      const tone=.85+.05*(i%4)
+      const R=light?.93:.25*tone, G=light?.9:.17*tone, B=light?.86:.27*tone
+      this.streaks.put(cx+Math.cos(spin)*r,yy,cz+Math.sin(spin)*r,w*.25,
+        cx+Math.cos(spin+arc)*r,yy+.9+h*1.6,cz+Math.sin(spin+arc)*r,w,
+        R,G,B,(light?.75:.92)*fade)
+    }
+    // Dust carried up and around the column gives the funnel some body.
+    for(let i=0;i<4;i++){
+      const h=Math.sqrt(rand())*.85
+      const r=(1.6+h*3.8+h*h*16)*fade*range(.55,.95)
+      const a=range(0,TAU), s=Math.sin(a), c=Math.cos(a)
+      const lean=Math.sin(time*.9+h*2.4)*h*h*6
+      this._cloud(x+lean+c*r,y+h*64,z+Math.cos(time*.7+h*2)*h*h*4.5+s*r,-s*r*1.6,range(2,5),c*r*1.6,
+        (1.2+h*3.6)*fade,range(.45,.8),0,1)
+    }
+    // A churning skirt of dust where the column meets the street.
+    for(let i=0;i<3;i++){
+      const a=range(0,TAU), d=range(1.2,6.5)
+      const s=Math.sin(a), c=Math.cos(a)
+      this._cloud(x+c*d,y+.35,z+s*d,-s*7+c*1.5,range(1.4,5.2),c*7+s*1.5,range(1.3,2.8)*fade,range(.55,1.05),0,1)
+    }
+  }
+
+  // Fat exhaust behind the super nuke shell.
+  exhaust(point,dir){
+    const {x,y,z}=point
+    for(let i=0;i<2;i++){
+      this._cloud(x-dir.x*range(1,3),y-dir.y*range(1,3),z-dir.z*range(1,3),range(-.8,.8),range(.4,1.4),range(-.8,.8),
+        range(.9,1.6),range(.9,1.5),i?0:.22,i?1:3)
+    }
+    this._flare(x,y,z,4.2,1,.62,.12,.95,.3,.5)
+    this._flare(x,y,z,1.4,1,1,.75,1,.4)
+  }
+
+  // A mushroom cloud drawn fresh each frame from fixed seeds, so it can grow,
+  // roll and cool without spending pooled puffs. `age` counts from the flash and
+  // `wave` is the shockwave radius, which carries the dust surge along the ground.
+  mushroom(point,age,wave){
+    const fade=clamp((24-age)/6)
+    if(fade<=0) return
+    const {x,y,z}=point
+    const seed=i=>{const s=Math.sin(i*127.1+311.7)*43758.5453; return s-Math.floor(s)}
+    const rise=1-Math.exp(-age/3.4)
+    const top=y+34+176*rise
+    const R=(16+64*(1-Math.exp(-age/2.8)))
+    const tube=R*.44
+    // Fire cools to dusty mauve, but the cap's underside keeps glowing longer.
+    const shade=(heat,i)=>{
+      const h=clamp(heat), tone=.06*(seed(i+900)-.5)
+      const ash=[.62+tone,.5+tone,.55+tone]
+      if(h<=0) return ash
+      if(h<.5){const k=h*2; return [ash[0]+(1-ash[0])*k, ash[1]+(.42-ash[1])*k, ash[2]+(.15-ash[2])*k]}
+      const k=(h-.5)*2
+      return [1, .42+.38*k, .15+.43*k]
+    }
+    const put=(px,py,pz,size,heat,i)=>{
+      const [r,g,b]=shade(heat,i)
+      this.clouds.put(px,py,pz,size*fade,seed(i+70)*TAU+age*.05*(seed(i+40)-.5),(seed(i+20)-.6)*.4,
+        .8+.3*seed(i+30),seed(i+50)*.8+.4,r,g,b,clamp(heat))
+    }
+    // The fireball balloons and climbs into the base of the stem.
+    if(age<3.2){
+      const f=1-age/3.2, size=22+36*Math.min(1,age/.5)
+      for(let i=0;i<34;i++){
+        const a=seed(i)*TAU, c=seed(i+300)*2-1, k=Math.sqrt(1-c*c)
+        const s=size*(.75+.25*seed(i+600))
+        put(x+Math.cos(a)*k*s*.7,y+s*.55+age*14+c*s*.6,z+Math.sin(a)*k*s*.7,s*(.42+.2*seed(i+5)),.6+f*.9,i)
+      }
+    }
+    // Stem: a churning column from the ground to the cap.
+    const stem=44
+    for(let i=0;i<stem;i++){
+      const h=(i+seed(i+10))/stem
+      const py=y+4+(top-y-8)*h
+      const wide=(9+7*(1-h)**3+5*h*h)*(.55+.45*Math.min(1,age))
+      const a=seed(i+100)*TAU+age*(.6+.5*seed(i+110))
+      put(x+Math.cos(a)*wide*.45,py,z+Math.sin(a)*wide*.45,wide*(.7+.35*seed(i+120)),1.1-age*.2-h*.3,i+1000)
+    }
+    // Cap: a rolling vortex ring under a domed crown.
+    const ring=124, centre=R*.7
+    for(let i=0;i<ring;i++){
+      const theta=seed(i+200)*TAU+age*.04
+      const phi=seed(i+210)*TAU-age*(.55+.2*seed(i+220))
+      const reach=centre+tube*Math.cos(phi)
+      const under=Math.max(0,-Math.sin(phi))
+      put(x+Math.cos(theta)*reach,top+tube*.8*Math.sin(phi),z+Math.sin(theta)*reach,
+        tube*(.62+.28*seed(i+230)),1.25+.7*under-age*(.2-.08*under),i+2000)
+    }
+    for(let i=0;i<30;i++){
+      const a=seed(i+400)*TAU, d=Math.sqrt(seed(i+410))*centre
+      put(x+Math.cos(a)*d,top+tube*(.65+.25*seed(i+420)),z+Math.sin(a)*d,tube*(.7+.3*seed(i+430)),1.1-age*.2,i+3000)
+    }
+    // Base surge: a dust wall riding the shockwave, then a settling blanket.
+    const surge=Math.min(wave,620)
+    if(surge>8){
+      const thin=clamp((620-surge)/180)
+      for(let i=0;i<72;i++){
+        const a=(i+seed(i+500)*.8)/72*TAU, d=surge*(.9+.1*seed(i+510))
+        put(x+Math.cos(a)*d,y+3+6*seed(i+520),z+Math.sin(a)*d,(9+9*seed(i+530))*(.4+.6*thin),.25-age*.1,i+4000)
+      }
+      for(let i=0;i<48;i++){
+        const a=seed(i+600)*TAU, d=surge*(.18+.72*Math.sqrt(seed(i+610)))
+        put(x+Math.cos(a)*d,y+2+4*seed(i+620),z+Math.sin(a)*d,10+10*seed(i+630),-.1,i+5000)
+      }
+    }
+    // The flash and afterglow.
+    if(age<4){
+      const k=1-age/4
+      const glow=top-(top-y)*.55
+      this._flare(x,glow,z,180+260*k,1,.82,.5,Math.min(1,1.3*k*k),0,.35)
+      this._flare(x,y+30,z,120*k*k+20,1,1,.92,k*k,0,.8)
+      this._illuminate({x,y:y+40,z},90000*k*k,800,0xffb060)
     }
   }
 

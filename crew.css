@@ -1,0 +1,136 @@
+/* Wrecking Crew: chain meter, callouts, floating cash, contracts, Blitz and trophies. */
+
+/* Chain meter, under the running cash total. */
+#hud #chain{
+ --left:100%;--tier:var(--gold);position:relative;display:flex;align-items:baseline;gap:.4em;overflow:hidden;
+ background:#2a1229f0;border-radius:.3em;padding:.28em .7em .42em;-webkit-text-stroke:0;filter:none;
+ box-shadow:inset 0 0 0 2px var(--tier),0 .1em #180923
+}
+#chain strong{font:400 1em/1 var(--heavy);color:var(--tier);letter-spacing:.02em}
+#chain em{font:800 .5em/1 var(--face);font-style:normal;color:var(--cream);letter-spacing:.1em}
+#chain i{position:absolute;left:0;bottom:0;height:.16em;width:var(--left);background:var(--tier)}
+
+/* Big comic callouts between the toast and the crosshair. */
+#callouts{position:absolute;top:31%;left:50%;translate:-50% 0;display:flex;flex-direction:column;align-items:center;gap:.1em;pointer-events:none}
+.callout{--s:1;font:400 calc(1.9em * var(--s))/1.1 var(--heavy);letter-spacing:.035em;white-space:nowrap;-webkit-text-stroke:.15em var(--ink);paint-order:stroke;filter:drop-shadow(0 .08em var(--ink));text-transform:uppercase}
+
+/* Floating cash at the point of impact. */
+#popups{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.pop{position:absolute;left:0;top:0;font:400 1.05em/1 var(--heavy);color:#a6ffb4;letter-spacing:.03em;white-space:nowrap;
+ -webkit-text-stroke:.17em var(--ink);paint-order:stroke;will-change:transform,opacity}
+
+/* Contracts, on the right under the shortcuts. */
+#jobs{position:absolute;right:max(env(safe-area-inset-right),var(--safe));top:calc(var(--safe) + 3.55em);width:min(19em,34vw);font-size:.72em;
+ background:#30182fe8;border-radius:.42em;padding:.55em .7em .7em;box-shadow:inset 0 1px #ffb08d35,0 .16em 0 #180923ba;transform:skew(-4deg)}
+#jobs header{display:flex;align-items:center;gap:.4em;color:var(--gold);letter-spacing:.09em;font-size:.86em;margin-bottom:.3em}
+#jobs header svg{width:1.1em;height:1.1em}
+#jobs ol{list-style:none;margin:0;padding:0;display:grid;gap:.42em}
+#jobs li{--progress:0%;display:grid;grid-template-columns:1fr auto;column-gap:.6em;row-gap:.28em;align-items:baseline;padding:.42em .5em .38em;
+ background:#ffffff0d;border-radius:.3em;border-left:.22em solid #ffffff2a;transition:background-color .2s,border-color .2s}
+#jobs li span{color:var(--cream);text-transform:none;font:700 .98em/1.15 Barlow,sans-serif;letter-spacing:0}
+#jobs li b{color:#98edc1;font:400 1em var(--heavy);letter-spacing:.03em}
+#jobs li i{align-self:center;height:.36em;border-radius:1em;background:linear-gradient(90deg,var(--gold) var(--progress),#ffffff1f var(--progress))}
+#jobs li small{color:#e6c7c0;font-size:.82em;letter-spacing:.06em;text-align:right;white-space:nowrap}
+#jobs li.done{background:#ffcf4730;border-left-color:var(--gold)}
+#jobs li.done span{text-decoration:line-through;text-decoration-color:var(--gold)}
+#jobs li.done b,#jobs li.done small{color:var(--gold)}
+
+/* Blitz clock at the top centre. Status lines move down to make room. */
+#blitzHud{position:absolute;top:var(--safe);left:50%;transform:translateX(-50%) skew(-6deg);display:flex;align-items:center;gap:.6em;
+ background:linear-gradient(110deg,#30182f,#4f2140);padding:.32em .5em .32em .8em;border-radius:.4em;border:2px solid var(--ink);box-shadow:0 .16em #180923,inset 0 .1em #ff9c7a66}
+#blitzHud>svg{width:1.5em;height:1.5em;color:var(--gold)}
+#blitzHud strong{font:400 2em/1 var(--heavy);color:var(--cream);min-width:2.6em;font-variant-numeric:tabular-nums;letter-spacing:.03em}
+#blitzHud span{display:grid;background:var(--gold);color:var(--ink);padding:.3em .7em;border-radius:.28em;min-width:6.2em;text-align:right}
+#blitzHud small{font-size:.62em;letter-spacing:.12em}
+#blitzHud b{font:400 1.35em/1 var(--heavy);font-variant-numeric:tabular-nums}
+#blitzHud.hurry strong{color:#ff7a5c;animation:hurry .5s ease-in-out infinite alternate}
+@keyframes hurry{to{scale:1.12}}
+#hud:has(#blitzHud:not([hidden])) :is(#state,#tracker){top:calc(var(--safe) + 3.9em)}
+
+/* Trophy banner. */
+#banner{position:absolute;bottom:calc(var(--bottom) + 8.2em);left:50%;translate:-50% 0;display:flex;align-items:center;gap:.75em;
+ background:linear-gradient(100deg,#ffd75a,#ffb43a);color:var(--ink);border:2px solid var(--ink);border-radius:.5em;padding:.5em .8em .5em .6em;box-shadow:.1em .2em var(--ink);z-index:4}
+#banner>svg{width:2em;height:2em;background:var(--ink);color:var(--gold);border-radius:50%;padding:.32em}
+#banner small{display:block;font-size:.7em;letter-spacing:.12em;color:#6b3a1f}
+#banner strong{font:400 1.35em/1.05 var(--heavy);letter-spacing:.03em}
+#banner>b{margin-left:.4em;background:var(--ink);color:#98edc1;padding:.36em .55em;border-radius:.3em;font:400 1em var(--heavy)}
+
+/* Title screen: the Blitz and Trophies tickets. */
+.row.feature{font-size:.98em}
+.row.feature button{height:2.55em;background:#ffe08a}
+.row.feature button span{gap:.4em}
+.row.feature small{font:800 .72em/1 var(--face);background:var(--ink);color:var(--gold);padding:.22em .42em;border-radius:.22em;margin-left:.2em;letter-spacing:.05em}
+#homeBlitz svg{color:#c03835}
+#homeTrophies svg{color:#a35c00}
+
+/* Pause menu. */
+#pauseMenu #pauseBlitz{grid-column:span 2;background:#ffe08a}
+#pauseMenu #openClimate{grid-column:auto}
+#pauseMenu #pauseBlitz svg{color:#c03835}
+#rebuild b{font:inherit}
+
+/* Shop groups. */
+#upgrades h3.group{grid-column:1/-1;display:flex;align-items:baseline;gap:.7em;margin:.5em 0 -.15em;font:800 1.12em/1 var(--face);letter-spacing:.06em;color:var(--ink);text-transform:uppercase;border-bottom:2px dashed #61223b55;padding-bottom:.4em}
+#upgrades h3.group:first-child{margin-top:0}
+#upgrades h3.group small{margin-left:auto;font:600 .76em/1 Barlow,sans-serif;letter-spacing:0;text-transform:none;color:#71404d}
+#upgrades .needs b{background:#6d4a56;color:#f5d6c4;font-size:.86em}
+
+/* Blitz scorecard. */
+#dialog[data-panel=blitz]{width:min(92vw,450px);text-align:center}
+#dialog[data-panel=blitz] #heading{font-size:3em;color:var(--punch);text-shadow:2px 3px var(--ink)}
+#blitzResult{display:grid;justify-items:center;gap:.1em;background:var(--ink);color:var(--cream);border-radius:.7em;padding:.9em 1em 1.1em;margin-bottom:1em;position:relative}
+#blitzResult small{font:800 .95em var(--face);letter-spacing:.14em;text-transform:uppercase;color:#e6c7c0}
+#blitzResult strong{font:400 3.3em/1 var(--heavy);color:var(--gold);letter-spacing:.03em}
+#blitzResult em{position:absolute;top:-.75em;right:-.4em;font:400 1.05em var(--heavy);font-style:normal;background:#9cf06a;color:var(--ink);padding:.3em .6em;border-radius:.3em;border:2px solid var(--ink);transform:rotate(8deg);text-transform:uppercase}
+#blitzStats,#lifetime{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5em;margin:0 0 1.2em}
+#blitzStats div,#lifetime div{background:#f7d8a4;border-radius:.4em;padding:.5em .7em;text-align:left}
+#blitzStats dt,#lifetime dt{font:800 .8em var(--face);letter-spacing:.08em;text-transform:uppercase;color:#71404d}
+#blitzStats dd,#lifetime dd{margin:.15em 0 0;font:400 1.3em var(--heavy);color:var(--ink)}
+#blitzAgain{width:100%;font-size:1.6em}
+#blitzMenu .pair{display:grid;grid-template-columns:1fr 1fr;gap:.6em;margin-top:.7em}
+#blitzMenu .pair button{min-height:2.4em;font-size:1.1em}
+
+/* Trophy cabinet. */
+#dialog[data-panel=trophies]{width:min(94vw,600px)}
+#lifetime{grid-template-columns:repeat(3,minmax(0,1fr))}
+#trophyList{display:grid;gap:.5em}
+.trophy{--progress:0%;position:relative;display:flex;align-items:center;gap:.8em;padding:.65em .8em .85em;border-radius:.55em;background:#fff3d3;border:2px solid #61223b40;overflow:hidden}
+.trophy>svg{width:2.1em;height:2.1em;padding:.35em;border-radius:50%;background:#d9c2a6;color:#71404d}
+.trophy span{display:grid;gap:.2em}
+.trophy strong{font:800 1.18em/1 var(--face);text-transform:uppercase;letter-spacing:.03em}
+.trophy small{font:600 .9em/1.2 Barlow,sans-serif;color:#603749}
+.trophy b{margin-left:auto;white-space:nowrap;font:800 .95em var(--face);text-transform:uppercase;background:var(--ink);color:#98edc1;padding:.42em .55em;border-radius:.3em}
+.trophy i{position:absolute;left:0;bottom:0;height:.28em;width:var(--progress);background:var(--jade)}
+.trophy.got{background:linear-gradient(100deg,#ffe28a,#ffcf6a);border-color:var(--ink)}
+.trophy.got>svg{background:var(--ink);color:var(--gold)}
+.trophy.got b{background:var(--gold);color:var(--ink);border:2px solid var(--ink)}
+.trophy.got i{background:var(--gold)}
+
+@media(max-width:1100px){
+ #blitzHud{top:calc(var(--safe) + 3.5em);font-size:.9em}
+ #hud:has(#blitzHud:not([hidden])) :is(#state,#tracker){top:calc(var(--safe) + 7em)}
+}
+@media(max-width:760px){
+ #jobs{width:min(16em,46vw);font-size:.7em}
+ #callouts{font-size:.75em}
+ #lifetime{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-aspect-ratio:4/5){
+ #jobs{top:calc(var(--safe) + 7.6em);font-size:.66em;width:52vw}
+ #callouts{top:36%}
+ #blitzHud{top:calc(var(--safe) + 3.6em);font-size:.85em}
+ #hud:has(#blitzHud:not([hidden])) :is(#state,#tracker){top:calc(var(--safe) + 7.4em)}
+ #hud:has(#blitzHud:not([hidden])) #mult{margin-top:2.9rem}
+ #hud:has(#blitzHud:not([hidden])) #jobs{margin-top:1.6rem}
+}
+@media(max-height:550px){
+ #jobs{font-size:.62em;top:calc(var(--safe) + 3.3em)}
+ #banner{font-size:.8em}
+}
+
+/* Bijan Bazooka */
+#flash{position:absolute;inset:0;opacity:0;pointer-events:none;background:#fffdf2}
+#arsenal button.bijan img{width:1.42em;height:1.42em;border-radius:50%;border:2px solid currentColor;object-fit:cover;flex:none}
+#arsenal button.bijan:not(.active){color:#ffd23f}
+#upgrades button>img{width:2.46em;height:2.46em;flex:none;border-radius:50%;border:2px solid var(--ink);object-fit:cover;rotate:-6deg;background:var(--item)}
+@media(max-width:930px){#upgrades button>img{width:1.75em;height:1.75em}}
