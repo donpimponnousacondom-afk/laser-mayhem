@@ -236,12 +236,12 @@ window.addEventListener('wheel',e=>{
 },{passive:false})
 document.addEventListener('mousemove',e=>{
   if(playing&&document.pointerLockElement===world){
-    // Some browsers report the cursor warp into the canvas as one giant move.
+    // Ignore cursor warps until the first relative move. Some browsers repeat them on clicks.
     const delta=Math.hypot(e.movementX,e.movementY)
     if(!delta)return
     const skip=(newLock&&delta>100)||delta>Math.max(300,Math.min(innerWidth,innerHeight)*.55)
-    newLock=false
     if(skip)return
+    newLock=false
     game.aim(e.movementX,e.movementY)
   }
 })
