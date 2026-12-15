@@ -1,0 +1,526 @@
+import * as T from 'three'
+
+// Effects are authored in display colour, like a small sprite atlas. The batches
+// use premultiplied alpha so an emissive fringe and a solid core can share a draw.
+const TAU = Math.PI * 2
+const rand = Math.random
+const range = (a,b) => a+(b-a)*rand()
+const clamp = x => Math.max(0, Math.min(1,x))
+const plane = new T.PlaneGeometry(2,2)
+const cube = new T.BoxGeometry(1,1,1)
+
+class Batch {
+  constructor(scene, base, max, order, uniforms, vs, fs) {
+    const geo = this.geo = new T.InstancedBufferGeometry()
+    geo.index = base.index
+    for (const [k,v] of Object.entries(base.attributes)) geo.setAttribute(k,v)
+    this.data = new Float32Array(max * 12)
+    this.buffer = new T.InstancedInterleavedBuffer(this.data,12).setUsage(T.DynamicDrawUsage)
+    for(let i=0;i<3;i++) geo.setAttribute('i'+i,new T.InterleavedBufferAttribute(this.buffer,4,4*i))
+    geo.instanceCount = this.n = 0
+    const transparent = order > 0
+    const material = new T.ShaderMaterial({
+      vertexShader: 'attribute vec4 i0, i1, i2; uniform float clock;\n'+vs,
+      fragmentShader: 'uniform float clock;\n'+fs,
+      uniforms, transparent, premultipliedAlpha:true, depthWrite:!transparent,
+      side:transparent ? T.DoubleSide : T.FrontSide, forceSinglePass:true,
+      toneMapped:false
+    })
+    this.mesh = new T.Mesh(geo,material)
+    this.mesh.frustumCulled = false
+    this.mesh.renderOrder = order
+    this.mesh.visible = false
+    this.mesh.raycast = ()=>{}
+    scene.add(this.mesh)
+  }
+  put(a,b,c,d,e,f,g,h,i,j,k,l) {
+    let n=this.n, t=this.data
+    if (n>=t.length) return
+    t[n++]=a; t[n++]=b; t[n++]=c; t[n++]=d
+    t[n++]=e; t[n++]=f; t[n++]=g; t[n++]=h
+    t[n++]=i; t[n++]=j; t[n++]=k; t[n++]=l
+    this.n=n
+  }
+  end() {
+    this.mesh.visible = this.n>0
+    this.geo.instanceCount = this.n/12
+    if (this.n) {
+      this.buffer.clearUpdateRanges()
+      this.buffer.addUpdateRange(0,this.n)
+      this.buffer.needsUpdate = true
+    }
+    this.n=0
+  }
+}
+
+const pyroVs = /* glsl */`
+varying vec3 pigment;
+vec3 turn(vec3 p) {
+  return p + 2. * cross(i1.xyz, cross(i1.xyz,p) + i1.w*p);
+}
+void main() {
+  vec3 axis = turn(normal);
+  float shade = dot(axis,vec3(-.43,.78,.45));
+  pigment = i2.xyz * mix(.79+.23*shade, .96+.04*shade, i2.w);
+  pigment.b += .028*(1.-shade)*(1.-i2.w);
+  gl_Position = projectionMatrix*viewMatrix*vec4(i0.xyz+turn(position)*i0.w,1.);
+}`
+const pyroFs = /* glsl */`
+varying vec3 pigment;
+void main(){ gl_FragColor=vec4(pigment,1.); }`
+
+// View-space billboards. i2 = stretch, rotation, bloom cross, depth bias.
+const haloVs = /* glsl */`
+varying vec2 p;
+varying vec4 col;
+varying float star;
+void main() {
+  vec4 v = viewMatrix*vec4(i0.xyz,1.);
+  p = position.xy;
+  col = i1;
+  star = i2.z;
+  float c=cos(i2.y), s=sin(i2.y);
+  v.xy += mat2(c,s,-s,c)*vec2(i2.x,1.)*p*i0.w;
+  // Pull the bloom out of the solid geometry without moving its centre.
+  v.xyz *= 1.-clamp(i2.w/max(.001,-v.z),0.,.45);
+  gl_Position=projectionMatrix*v;
+}`
+const haloFs = /* glsl */`
+varying vec2 p;
+varying vec4 col;
+varying float star;
+void main() {
+  float d=dot(p,p);
+  float bloom=exp(-d*7.)*.6+exp(-d*23.)*.52+exp(-d*200.)*.9;
+  if (star>0.) {
+    vec2 l=abs(p);
+    bloom+=.55*star*exp(-min(l.x,l.y)*75.)*(1.-max(l.x,l.y));
+  }
+  gl_FragColor=vec4(col.rgb*col.a*bloom,0.);
+}`
+
+// Expensive plasma shading is restricted to the beam ribbon. Its coordinates
+// stay screen-linear even when one end is a few centimetres from the player.
+const lineVs = /* glsl */`
+varying vec4 color;
+varying vec4 q;
+void main(){
+  vec4 a=viewMatrix*vec4(i0.xyz,1.);
+  vec4 b=viewMatrix*vec4(i1.xyz,1.);
+  vec2 slope = a.xy*b.z - b.xy*a.z;
+  vec2 side=vec2(-slope.y,slope.x)*inversesqrt(max(1.e-10,dot(slope,slope)));
+  float t=uv.y;
+  vec4 c=mix(a,b,t);
+  c.xy+=side*position.x*mix(i0.w,i1.w,t);
+  gl_Position=projectionMatrix*c;
+  float width=mix(i0.w,i1.w,t);
+  q=vec4(position.x*width,t*gl_Position.w,gl_Position.w,width);
+  color=i2;
+}`
+const lineFs = /* glsl */`
+varying vec4 color;
+varying vec4 q;
+float arc(float x,float seed) {
+  vec2 h=fract(vec2(floor(x),floor(x)+1.)*.1031+seed);
+  h*=h+33.33;
+  return mix(fract(h.x*h.x),fract(h.y*h.y),fract(x));
+}
+void main(){
+  vec2 p=q.xy/max(q.wz,vec2(.000001));
+  float d=abs(p.x);
+  float t=p.y;
+  if (color.w<0.) {
+    float power=-color.w;
+    float wave=sin(clock*36.-t*18.);
+    float core=.212+.014*wave;
+    vec3 surface=mix(vec3(.015,.42,1.),vec3(.05,.98,1.),1.-smoothstep(.18,.48,d));
+    surface=mix(surface,vec3(.98,1.,1.),1.-smoothstep(core-.035,core+.012,d));
+    float a=1.-smoothstep(.32,.68,d);
+    vec3 glow=vec3(.0,.32,.88)*exp(-d*d*3.9);
+    float phase=floor(clock*18.)*.047;
+    float bolt=.23+.17*arc(t*11.,phase)+.39*arc(t*25.,.53+phase);
+    float live=(.3+.7*max(0.,wave))*smoothstep(0.,.1,t)*(1.-smoothstep(.85,1.,t));
+    float gap=abs(d-bolt);
+    glow+=live*vec3(.38,1.,1.)*(.6*exp(-gap*42.)+exp(-gap*185.));
+    float stripes=max(0.,sin(72.*t-53.*clock));
+    glow+=.18*stripes*vec3(0.,1.,1.)*exp(-abs(d-.43)*16.);
+    gl_FragColor=vec4((surface*a+glow*(1.-a))*(.8+.2*power),a);
+  } else {
+    float f=(1.-d*d)*min(1.,t*4.)*color.w;
+    gl_FragColor=vec4((color.rgb+vec3(.32,.23,.17)*t)*f,.57*f);
+  }
+}`
+const fieldVs = /* glsl */`
+varying vec2 p;
+varying vec4 f;
+varying vec4 col;
+void main(){
+  vec4 v=viewMatrix*vec4(i0.xyz,1.);
+  p=position.xy; f=i2; col=i1;
+  float c=cos(f.z),s=sin(f.z);
+  float radius=i0.w;
+  if(f.y>.5) radius=min(radius,.92*length(v.xyz));
+  v.xy+=mat2(c,s,-s,c)*p*vec2(1.,f.w)*radius;
+  gl_Position=projectionMatrix*v;
+}`
+const fieldFs = /* glsl */`
+varying vec2 p;
+varying vec4 f;
+varying vec4 col;
+void main(){
+  float d=length(p);
+  float a=atan(p.y,p.x);
+  float t=f.x;
+  if (f.y<.5) {
+    // Compressed-air front, with an uneven, broken secondary wave.
+    float w=max(.008,1.3*fwidth(d));
+    float edge=abs(d-.89);
+    float alpha=(1.-smoothstep(0.,w+.034*(1.-t),edge));
+    float gap=step(-.23,sin(a*7.+t)*cos(a*3.+t));
+    alpha+=gap*.32*(1.-smoothstep(0.,w+.023,abs(d-.71-t*.15)));
+    alpha=alpha*.72+.19*exp(-edge*15.);
+    float fade=(1.-t)*(1.-.52*t)*col.a;
+    gl_FragColor=vec4(col.rgb*alpha*fade,.44*alpha*fade);
+    return;
+  }
+  // Orbital streaks pull inwards, collapse, and leave the silhouette of
+  // a black core behind the approaching half of the luminous disk.
+  float core=.253+.009*sin(clock*22.);
+  vec3 violet=vec3(.54,.10,1.);
+  vec3 hot=vec3(.98,.75,1.);
+  float arc=0.;
+  float phase=clock*8.;
+  for(int i=1;i<=5;i++){
+    float s=float(i);
+    float r=fract(s*.2-phase*.08)*.71+.28;
+    float falloff=smoothstep(.22,.40,r)*(1.-smoothstep(.65,1.,r));
+    float pulse=sin(2.*a+s*8.-phase+7.*d)*.5+.5;
+    arc+=pow(pulse,4.)*falloff*exp(-abs(d-r-.044*cos(a+s))*88.);
+  }
+  float ring=abs(d-core);
+  float outside=smoothstep(core-.015,core+.01,d);
+  float glow=exp(-ring*10.)+.34*exp(-d*2.);
+  vec3 rgb=violet*(glow+arc*.88)*outside;
+  float opacity=1.-outside*.88;
+  rgb+=mix(violet,hot,.6)*exp(-ring*62.);
+  rgb+=hot*exp(-ring*180.);
+  vec2 oval=vec2(p.x,p.y*5.7);
+  float angle=atan(oval.y,oval.x);
+  float disk=length(oval);
+  float spiral=.5+.5*sin(76.*disk-angle*3.+phase*2.)*max(0.,1.-fwidth(disk)*18.);
+  float lit=(.76+.24*spiral)+.4*oval.x;
+  float band=lit*exp(-abs(disk-.54)*8.);
+  float stripe=exp(-abs(p.y)*47.)*(1.-smoothstep(.32,.9,abs(p.x)));
+  float diskLight=(band+stripe*.45)*mix(outside,1.,1.-smoothstep(-.02,.02,p.y));
+  rgb+=mix(violet,hot,diskLight)*diskLight;
+  float feather=1.-smoothstep(.8,1.,d);
+  gl_FragColor=vec4(rgb,opacity)*feather;
+}`
+
+// The ring buffer replaces the oldest fragment in case of a chain reaction.
+class Pool {
+  constructor(n) {
+    this.items=Array.from({ length:n },()=>({life:0}))
+    this.head=0
+    this.remaining=0
+  }
+  get(x,y,z,life,r) {
+    const p=this.items[this.head]
+    this.head=(this.head+1)%this.items.length
+    p.x=x; p.y=y; p.z=z; p.life=life; p.age=0; p.r=r
+    this.remaining=Math.max(this.remaining,life)
+    return p
+  }
+  clear(){ this.remaining=this.head=0; for (const p of this.items) p.life=0 }
+}
+
+export class Effects {
+  constructor(scene) {
+    const uniforms=this.uniforms={clock:{value:0}}
+    this.cubes=new Batch(scene,cube,720,0,uniforms,pyroVs,pyroFs)
+    this.halo=new Batch(scene,plane,320,61,uniforms,haloVs,haloFs)
+    this.streaks=new Batch(scene,plane,1420,62,uniforms,lineVs,lineFs)
+    this.beams=new Batch(scene,plane,8,63,uniforms,lineVs,lineFs)
+    this.fields=new Batch(scene,plane,40,64,uniforms,fieldVs,fieldFs)
+    this.puff=new Pool(720)
+    this.spark=new Pool(1400)
+    this.burst=new Pool(32)
+    this.light=new T.PointLight(0xff9a5c,0,30,2)
+    this.light.castShadow=false
+    scene.add(this.light)
+    this.start=new T.Vector3()
+    this.end=new T.Vector3()
+    this.dir=new T.Vector3()
+    this.offset=new T.Vector3()
+    this.lightPoint=new T.Vector3()
+    this.reset()
+  }
+
+  reset(){
+    this.puff.clear(); this.spark.clear(); this.burst.clear()
+    this.on=false
+    this.light.intensity=0
+    this.pending=0
+    this.time=0
+    this.lastCrash=-1
+    for(const b of [this.cubes,this.halo,this.streaks,this.beams,this.fields]){
+      b.n=0; b.end()
+    }
+  }
+
+  beam(from,to,power=1,hit=true){
+    this.start.copy(from)
+    this.end.copy(to)
+    this.on=power>.001
+    this.power=clamp(power)
+    this.hit=hit
+  }
+
+  _flare(x,y,z,r,red,green,blue,opacity,bias=0,cross=0,stretch=1,angle=0){
+    this.halo.put(x,y,z,r,red,green,blue,opacity,stretch,angle,cross,bias)
+  }
+
+  _illuminate(point,intensity,radius,color) {
+    if(intensity<=this.pending) return
+    this.pending=intensity
+    this.lightPoint.copy(point)
+    this.light.distance=radius
+    this.light.color.setHex(color)
+  }
+
+  _beam(camera,time){
+    const from=this.start, to=this.end
+    const k=.48+.52*this.power
+    const dir=this.dir.setFromMatrixColumn(camera.matrixWorld,2).negate()
+    const near=Math.max(.08,this.offset.subVectors(from,camera.position).dot(dir))
+    const far=Math.max(near,this.offset.subVectors(to,camera.position).dot(dir))
+    const angle=1/camera.projectionMatrix.elements[5]
+    // The plasma widens in world space but tapers on screen.
+    const r0=near*angle*(.137+.006*Math.cos(time*70))*k
+    const r1=Math.min(1.13+far*angle*.023,far*angle*.067)*k
+    this.beams.put(from.x,from.y,from.z,r0,to.x,to.y,to.z,r1,0,0,0,-this.power)
+    this._flare(from.x,from.y,from.z,r0*2.4,.02,.54,1,.85,0,1.7)
+    this._flare(from.x,from.y,from.z,r0*.88,.75,1,1,.88)
+    // Moving knots are distributed uniformly along the screen projection.
+    for(let i=0;i<21;i++){
+      const u=(time*(1.15+.09*(i%5))+i*.381966)%1
+      const t=near*u/(far*(1-u)+near*u)
+      const r=r0+(r1-r0)*t
+      const theta=i*19.89+time*(1+i%4)
+      this.offset.lerpVectors(from,to,t)
+      this.offset.x+=Math.cos(theta)*r*1.12
+      this.offset.y+=Math.sin(theta)*r*1.12
+      const brightness=Math.sin(u*Math.PI)
+      this._flare(this.offset.x,this.offset.y,this.offset.z,r*.195,.22,.93,1,brightness)
+    }
+    if (!this.hit) return
+    const d=Math.min(3.1,far*.19,.97+far*.049)*k
+    this._flare(to.x,to.y,to.z,d*2.26,.03,.45,1,.95,d*.51)
+    this._flare(to.x,to.y,to.z,d,.72,.95,1,1,d*.91,1.5)
+    this._flare(to.x,to.y,to.z,d*.12,.34,.8,1,.67,d*.93,.08,16)
+    this._illuminate(to,31*k,10,0x24dfff)
+  }
+
+  well(point,radius,age01){
+    const t=clamp(age01)
+    const r=radius*(.75+.067*Math.sin(16*t))*Math.min(1,.1+t*6, .05+(1-t)*9)
+    const {x,y,z}=point
+    this.fields.put(x,y,z,r,.61,.23,1,.96,t,1,.25+.23*Math.sin(t*5),1)
+    this._illuminate(point,2.4*r*r,2*radius,0xb042ff)
+    for(let i=0;i<52;i++){
+      const phase=(i*.382+t*2)%1
+      const theta=i*6.92+t*TAU*(1+.08*(i%5))
+      const q=r*(1.68-1.42*phase)
+      const yy=1.8*Math.sin(i*12.33)
+      const w=r*(.002+.003*(i%3))*Math.sin(phase*Math.PI)
+      this.streaks.put(x+(q+r*.14)*Math.cos(theta-.19), y+yy*(q+r*.14)*.45,z+(q+r*.14)*Math.sin(theta-.19),0,
+        x+q*Math.cos(theta),y+yy*q*.45,z+q*Math.sin(theta),w,.76,.35,1,1)
+    }
+  }
+
+  _cloud(x,y,z,vx,vy,vz,r,life,heat,mode) {
+    const p=this.puff.get(x,y,z,life,r)
+    p.vx=vx; p.vy=vy; p.vz=vz
+    p.mode=mode; p.heat=heat
+    p.angle=range(-.55,.55); p.spin=range(-1.9,1.9)
+    p.drift=range(.65,1.2)
+    const a=range(0,TAU)
+    p.ax=.6*Math.cos(a); p.ay=.8; p.az=.6*Math.sin(a)
+  }
+
+  trail(point,previous=null){
+    const {x,y,z}=point
+    const n=previous ? Math.max(1,Math.min(10,Math.ceil(point.distanceTo(previous)/.46))) : 1
+    for(let i=0;i<n;i++) {
+      const spot=i?this.offset.lerpVectors(point,previous,i/n):point
+      this._cloud(spot.x,spot.y,spot.z,range(-.18,.18),.34,range(-.16,.16),range(.23,.45),range(.29,.55),.15,3)
+    }
+    this._flare(x,y,z,1.55,1,.45,.045,.93,.12,.33)
+    this._flare(x,y,z,.57,1,1,.5,.95,.16)
+  }
+
+  boom(point,radius,kind='blast'){
+    const {x,y,z}=point
+    const crash=kind==='crash', laser=kind==='laser', gravity=kind==='gravity'
+    if(crash && this.time-this.lastCrash<.046) return
+    if(crash) this.lastCrash=this.time
+    const r=Math.max(.15,radius)
+    const p=this.burst.get(x,y,z,laser?.21:crash?.51:.56,r)
+    p.kind=kind
+    p.angle=range(-.36,.36)
+    const n=laser?24:crash?49:gravity?154:121
+    for (let i=0;i<n;i++) {
+      const polar=range(0,TAU), yy=range(crash?0:-.78,1)
+      const k=Math.sqrt(1-yy*yy), xx=k*Math.cos(polar),zz=k*Math.sin(polar)
+      const speed=r*range(1.95,crash?4.65:13.8)
+      const s=this.spark.get(x,y,z,range(.43,1.15)*(laser?.67:1),r*range(.007,.018))
+      s.vx=speed*xx; s.vy=speed*yy; s.vz=speed*zz
+      s.tail=range(.023,.077)
+      s.tint=gravity?2:laser&&rand()<.48?1:0
+      s.drag=range(1.05,3.8)
+    }
+    const lobes=gravity?9:laser?5:crash?13:18
+    for(let i=0;i<lobes;i++){
+      const theta=i*2.39996, yy=range(crash?0:-.78,1)
+      const k=Math.sqrt(1-yy*yy), xx=k*Math.cos(theta),zz=k*Math.sin(theta)
+      const reach=r*range(.35,crash?1.12:.9)
+      const count=gravity?2:laser?2:crash?3:5
+      for(let j=0;j<count;j++){
+        const gain=(j===0?.73:range(.64,1.35))*reach
+        const scale=r*(j===0? .38:range(.12,.29))*(laser?.72:gravity?.5:1)
+        const life=range(.82,1.65)*(laser?.54:gravity?.64:1)
+        const heat=crash?0:range(.17,.61)*(j===0?1.52:.85)
+        const vx=(xx+range(-.17,.17))*gain
+        const vy=(yy+range(-.17,.23))*gain*(crash?.52:1)
+        const vz=(zz+range(-.17,.17))*gain
+        this._cloud(x,y,z,vx,vy,vz,scale,life,heat,crash?1:gravity?2:0)
+      }
+    }
+  }
+
+  _advanceClouds(dt,eye) {
+    for(const p of this.puff.items){
+      if(!p.life) continue
+      const u=p.age/p.life
+      if(u>=1){p.life=0;continue}
+      const t=p.age+.013
+      p.age+=dt
+      const travel=1-Math.exp(-t*(p.mode===1?3.9:6.7))
+      const x=p.x+p.vx*travel+.37*t*t
+      const z=p.z+p.vz*travel
+      const y=Math.max(.12,p.y+p.vy*travel+t*t*p.drift*(p.mode===1?1.05:2.17))
+      const dist2=(eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2
+      const view=clamp((dist2-.55)/(1.1+p.r*p.r*1.6))
+      if (view<=0) continue
+      let length=p.r*(.28+Math.min(.8,t*6.9))*view*(1-Math.pow(u,2.1))
+      let r,g,b,hot=0
+      if (p.mode===1) {
+        const ash=.78+.12*u
+        r=ash; g=ash*.9; b=ash*.78
+      } else if (p.mode===2) {
+        hot=1-u
+        r=.29+.55*hot; g=.06+.48*hot*hot; b=.4+.72*hot
+      } else if(p.mode===3) {
+        hot=Math.pow(1-u,7)
+        r=.95; g=.89-.38*hot; b=.82-.77*hot
+        length=p.r*(.43+u*1.46)*(1-u**3)*view
+      } else {
+        const pulse=clamp(1-u/p.heat)
+        hot=clamp(3.35*pulse)
+        const soot=.17+.36*u
+        r=soot+(1-soot)*hot
+        g=(soot*.95)*(1-hot)+.063*hot+.86*pulse**1.68
+        b=soot*(1-hot)+.02*hot+.48*pulse**5
+        length*=.89+.44*pulse
+        if(pulse>.28 && dist2>length*length*11) {
+          this._flare(x,y,z,length*1.34,1,.17,.008,.32*pulse,length*.68)
+        }
+      }
+      const theta=.5*(p.angle+t*p.spin), sin=Math.sin(theta)
+      this.cubes.put(x,y,z,length,p.ax*sin,p.ay*sin,p.az*sin,Math.cos(theta),r*p.drift,g*p.drift,b*p.drift,hot)
+    }
+  }
+
+  _advanceSparks(dt,eye) {
+    for(const p of this.spark.items){
+      if(!p.life) continue
+      const u=p.age/p.life
+      if(u>=1){p.life=0;continue}
+      const t=p.age+.018
+      p.age+=dt
+      const v=Math.exp(-p.drag*t)
+      const reach=(1-v)/p.drag
+      const gravity=p.tint===2?3:12.5
+      const x=p.x+p.vx*reach, z=p.z+p.vz*reach, y=p.y+p.vy*reach-gravity*t*t
+      if(y<-.22){ p.life=0; continue }
+      const dist2=(eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2
+      if(dist2<.15) continue
+      const width=(p.r+.0008*Math.sqrt(dist2))*(1-.59*u)
+      const tail=Math.min(p.tail,t)*v
+      const r=p.tint===1?.06:p.tint===2?.69:1
+      const g=p.tint===1?.87:p.tint===2?.34:.27+.56*(1-u)**3
+      const b=p.tint===0?.025:1
+      const brightness=Math.min(1,(1-u)*2.1)
+      this.streaks.put(x-p.vx*tail,y-(p.vy-2*gravity*t/v)*tail,z-p.vz*tail,width*.17,
+        x,y,z,width,r,g,b,brightness)
+      if (width>.019 && u<.61 && this.halo.n<210*12){
+        this._flare(x,y,z,width*6.7,r,g,b,.49*brightness)
+      }
+    }
+  }
+
+  _advanceBursts(dt,eye) {
+    for(const p of this.burst.items) {
+      if(!p.life) continue
+      const u=p.age/p.life
+      if(u>=1){p.life=0;continue}
+      p.age+=dt
+      const {x,y,z,kind,r}=p
+      const dist=Math.sqrt((eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2)
+      const gain=Math.min(1,dist/(r*1.45))
+      const pressure=(1-u)**3
+      if(kind==='laser') {
+        this._flare(x,y,z,r,1,.46,.02,.69*pressure*gain,.52*r)
+      } else if (kind!=='crash') {
+        const purple=kind==='gravity'
+        const red=purple?.6:1, green=purple?.14:.43, blue=purple?1:.046
+        const reach=r*(.33+1.52*(1-(1-u)**2))
+        if(reach<dist*1.6){
+          this.fields.put(x,y,z,reach,red,green+.23,blue+.35,gain*.89,u,0,p.angle,.86)
+          this.fields.put(x,y,z,reach*1.15,red,green+.1,blue+.15,gain*.62,u,0,p.angle*.3,.26)
+        }
+        if(pressure*gain>.017) {
+          const glow=Math.min(r,dist*.65)
+          this._flare(x,y,z,glow*2.3,red,green,blue,1.25*pressure*gain,r*.5,.34)
+          this._flare(x,y,z,glow*1.18,1,purple?.68:.82,purple?1:.42,1.5*pressure*gain,.72*r,.69)
+          this._flare(x,y,z,glow*.17,red,green,blue,.96*pressure*gain,.82*r,.06,14)
+        }
+        this._illuminate(p,pressure*(purple?3:12)*r*r,4*r,purple?0xb043ff:0xff7b1d)
+      }
+    }
+  }
+
+  update(dt,time,camera) {
+    this.uniforms.clock.value=time
+    this.time+=dt
+    const eye=camera.position
+    if(this.on)this._beam(camera,time)
+    this.on=false
+    if(this.burst.remaining>0) this._advanceBursts(dt,eye)
+    if(this.puff.remaining>0) this._advanceClouds(dt,eye)
+    if(this.spark.remaining>0) this._advanceSparks(dt,eye)
+    this.burst.remaining-=dt
+    this.puff.remaining-=dt
+    this.spark.remaining-=dt
+    this.light.intensity=this.pending
+    if(this.pending){
+      this.light.position.copy(this.lightPoint).lerp(eye,Math.min(.046,1.6/Math.max(1,eye.distanceTo(this.lightPoint))))
+      this.pending=0
+    }
+    this.cubes.end()
+    this.halo.end()
+    this.streaks.end()
+    this.beams.end()
+    this.fields.end()
+  }
+}
