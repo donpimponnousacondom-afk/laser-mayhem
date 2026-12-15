@@ -1,0 +1,106 @@
+import {address,directions,neighbor,randomSeed,shareURL} from './seeds.js'
+import './expansion.css'
+const $=id=>document.getElementById(id)
+const text=(el,v)=>{if(el.textContent!==v)el.textContent=v}
+const notes=[
+  ['2.1.0','Orbital Strike',[
+    'UFOs descend during thunderstorms. Chain 1,200 blocks to bring them in early. Shoot down the entire fleet for one orbital strike.',
+    'Raise the wrist terminal with Q or tap Orbital. Aim at a district and fire to follow a tungsten bolt from space. Press Q again to cancel targeting.',
+    'Walk past any shore for a new island. Worlds lets you enter a seed, jump between islands and share a link. Try MEGA-DUCK.',
+    'Find the changelog here after each update. Shared links now include a preview card.'
+  ]],
+  ['2.0.0','The city gets bigger',[
+    'Six districts, 203 buildings on Mayhem Island and fast travel. Fallen buildings stay in chunks you can cut, lift and throw.',
+    'Earn cash to unlock the buzzsaw, meteor, grav glove, jetpack, anti-gravity boots and upgrades. Watch the rooftops for gull nests.'
+  ]],
+  ['1.0.0','First light',[
+    'The original 15-tower island with laser cutting, rockets, black holes, free flight, slow motion and a rather large delivery of rubber ducks.'
+  ]]
+]
+$('logMenu').innerHTML=notes.map(([v,title,items],i)=>'<article><h3><span>v'+v+'</span>'+title+'</h3><ul>'+items.map(line=>'<li>'+line+'</li>').join('')+'</ul></article>').join('')
+export function showWorlds(place,go){
+  const seed=$('seed'),copy=$('copyWorld'),share=$('shareText')
+  let selected=place
+  function preview(dest){
+    selected=dest
+    text($('islandName'),dest.name)
+    text($('coord'),'X '+dest.x+'   /   Z '+dest.z)
+    share.hidden=true
+    text(copy.lastElementChild,'Copy link')
+    $('exits').replaceChildren()
+    for(const [label,x,z] of directions){
+      const next=neighbor(dest,x,z),button=document.createElement('button')
+      button.innerHTML='<span>'+label+'</span><strong>'+next.name+'</strong>'
+      button.onclick=()=>go(next)
+      $('exits').append(button)
+    }
+  }
+  seed.value=place.seed
+  preview(place)
+  copy.onclick=async()=>{
+    const dest=selected,url=shareURL(dest)
+    try{
+      await navigator.clipboard.writeText(url)
+      if(selected===dest)text(copy.lastElementChild,'Copied!')
+    }catch{
+      if(selected!==dest)return
+      share.hidden=false;share.value=url;share.select()
+      text(copy.lastElementChild,'Select link')
+    }
+  }
+  const choose=value=>{
+    seed.value=value
+    preview(address(value))
+  }
+  const submit=()=>{
+    if(address(seed.value).seed!==selected.seed)preview(address(seed.value))
+    go(selected)
+  }
+  $('explore').onclick=submit
+  seed.oninput=()=>preview(address(seed.value))
+  seed.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submit()}}
+  $('random').onclick=()=>choose(randomSeed())
+  for(const b of $('samples').children)b.onclick=()=>choose(b.textContent)
+}
+export function eventHUD(g){
+  const a=g.orbital,shot=a.shot,inv=a.invasion
+  const touch=g.ui.touch
+  $('orbital').hidden=!g.career.strikes||!!shot
+  $('orbital').classList.toggle('aiming',a.aiming)
+  text($('orbital').lastElementChild,a.aiming?'Cancel':'Orbital')
+  $('strikeHint').hidden=!a.aiming
+  if(a.aiming)text($('strikeHint'),a.valid?(touch?'Tap fire to strike':'Fire to strike  /  Q to cancel'):'Aim over the island')
+  const visible=a.active||a.incoming>0
+  $('tracker').hidden=!visible
+  $('pips').hidden=!a.active
+  if(visible)text($('tracker'),a.active?'UFOs  '+(inv.ships.length-inv.remaining)+' / '+inv.ships.length:'Incoming  •  '+a.waveSize+' UFOs')
+  if(a.active){
+    const pips=$('pips').children
+    for(let i=0;i<pips.length;i++){
+      const s=inv.ships[i],marker=pips[i]
+      marker.hidden=!s?.hp
+      if(!s?.hp)continue
+      const p=s.p.clone();p.y+=4.9
+      p.applyMatrix4(g.camera.matrixWorldInverse)
+      const behind=p.z>=0
+      if(behind){p.x=Math.sign(p.x||1)*1000;p.z=-1}
+      p.applyMatrix4(g.camera.projectionMatrix)
+      const outside=behind||Math.abs(p.x)>.86||Math.abs(p.y)>.71
+      marker.classList.toggle('edge',outside)
+      const f=1/Math.max(1,Math.abs(p.x)/.86,Math.abs(p.y)/.71)
+      marker.style.left=50+50*p.x*f+'%'
+      marker.style.top=50-50*p.y*f+'%'
+      if(outside)marker.style.setProperty('--bearing',Math.atan2(-p.y,p.x)+'rad')
+      marker.firstElementChild.style.width=(100*s.hp/s.maxHp)+'%'
+    }
+  }
+  const show=g.prefs.invasions&&!a.busy&&!g.career.strikes&&a.rest===0&&a.combo>0
+  text($('signal'),show?'UFO signal  '+Math.min(100,Math.floor(a.combo/12))+'%':'')
+  $('film').hidden=!shot
+  $('hud').classList.toggle('filming',!!shot)
+  if(shot){
+    const {t,loss}=shot
+    text($('film').firstElementChild,t<2.4?'Orbital strike':t<5?'Tungsten  /  Reentry':'Kinetic impact')
+    text($('film').lastElementChild,t<5?'T − '+(5-t).toFixed(2):'+'+loss.toLocaleString('en-US')+' blocks')
+  }
+}

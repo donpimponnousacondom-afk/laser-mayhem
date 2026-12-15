@@ -19,6 +19,7 @@ export class Career {
       data=JSON.parse(this.storage.getItem(saveKey))||{}
     }catch{}
     this.wallet=clean(data.wallet)
+    this.strikes=data.strikes===1?1:0
     this.level={}
     this.off={}
     for(const entry of upgrades){
@@ -29,8 +30,14 @@ export class Career {
   }
   save(){
     if(!this.pending)return
-    const {wallet,level,off}=this
-    try{this.storage.setItem(saveKey,JSON.stringify({wallet,level,off}));this.pending=false}catch{}
+    const {wallet,level,off,strikes}=this
+    try{this.storage.setItem(saveKey,JSON.stringify({wallet,level,off,strikes}));this.pending=false}catch{}
+  }
+  giveStrike(){this.strikes=1;this.pending=true;this.save()}
+  useStrike(){
+    if(!this.strikes)return false
+    this.strikes=0;this.pending=true;this.save()
+    return true
   }
   earn(blocks,bonus=0){
     this.fraction+=blocks*(1+this.level.profit*.5)+bonus

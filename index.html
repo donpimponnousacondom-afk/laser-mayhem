@@ -4,7 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#061735">
-  <meta name="description" content="A free-roaming voxel destruction game. Cut a skyscraper in half with a laser, fire rockets from street level, or unleash a black hole.">
+  <meta name="description" content="Tear down a voxel city, hunt UFOs through a thunderstorm and call a strike from orbit. Play free and share your world seed.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Laser Mayhem">
+  <meta property="og:title" content="Laser Mayhem v2.1.0 · Orbital Strike">
+  <meta property="og:description" content="Hunt UFOs, pull towers apart and drop a tungsten strike from orbit. Explore endless islands with shareable world seeds.">
+  <meta property="og:url" content="https://laser-mayhem.vercel.app/">
+  <meta property="og:image" content="https://laser-mayhem.vercel.app/share-2-1.jpg">
+  <meta property="og:image:secure_url" content="https://laser-mayhem.vercel.app/share-2-1.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Laser Mayhem, Orbital Strike. A blue laser tears through a city skyline.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Laser Mayhem v2.1.0 · Orbital Strike">
+  <meta name="twitter:description" content="Bring down a UFO fleet, drop an orbital strike and share a world seed.">
+  <meta name="twitter:image" content="https://laser-mayhem.vercel.app/share-2-1.jpg">
   <title>Laser Mayhem</title>
   <link rel="icon" href="/mark.svg">
   <link rel="stylesheet" href="./style.css">
@@ -38,12 +53,18 @@
 <symbol id="rapid" viewBox="0 0 24 24"><path d="M3 6H14M3 12H11M3 18H9M18 3L12 13H17L14 21 23 10H18L21 3Z"/></symbol>
 <symbol id="cash" viewBox="0 0 24 24"><path d="M2 5H22V18H2ZM6 9V10M18 13V14"/><circle cx="12" cy="11.5" r="3.3"/></symbol>
 <symbol id="mapIcon" viewBox="0 0 24 24"><path d="M2 5L9 2 16 5 22 2V19L16 22 9 19 2 22ZM9 2V19M16 5V22"/></symbol>
+<symbol id="planet" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12H21"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M5 3H20V21H5Q2 21 3 18V5Q3 3 5 3ZM3 18Q3 16 6 16H20M8 7H15M8 11H13"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="7" y="7" width="14" height="14" rx="2"/><path d="M16 4V3H4Q3 3 3 5V16H4"/></symbol>
+<symbol id="shuffle" viewBox="0 0 24 24"><path d="M3 6H6C10 6 13 18 17 18H22M3 18H6C10 18 13 6 17 6H22M19 3L22 6 19 9M19 15L22 18 19 21"/></symbol>
+<symbol id="saucer" viewBox="0 0 24 24"><path d="M5 11Q12 -4 19 11M2 12Q12 8 22 12Q12 21 2 12ZM8 19L6 22M16 19L18 22M12 19V23"/></symbol>
+<symbol id="orbitIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M4 20L20 4M10 9L17 2 22 7 15 14ZM3 3L6 6M18 18L21 21M3 14L10 21"/></symbol>
 </defs>
 </svg>
 <canvas id="world" tabindex="-1" aria-label="Laser Mayhem game"></canvas>
 <section id="home">
   <div id="art"></div>
-  <div id="version">v2.0.0</div>
+  <button id="version"><svg><use href="#book"/></svg> Changelog <strong>v2.1.0</strong></button>
   <div class="menu">
     <h1><img src="/logo.svg" alt="Laser Mayhem" draggable="false"></h1>
     <div class="actions">
@@ -51,6 +72,7 @@
       <div class="row"><button id="homeShop"><span><svg><use href="#cash"/></svg>Shop</span></button>
       <button id="controls"><span><svg><use href="#pad"/></svg>Controls</span></button>
       <button id="settings"><span><svg><use href="#gear"/></svg>Settings</span></button></div>
+      <button id="homeWorld"><span><svg><use href="#planet"/></svg>Worlds <b id="homeName"></b><i>›</i></span></button>
     </div>
     <p id="status" role="status"></p>
   </div>
@@ -69,7 +91,13 @@
    <button id="shop" title="Upgrade shop (B)" aria-label="Upgrade shop"><kbd>B</kbd><svg><use href="#cash"/></svg><strong id="wallet">$0</strong><span>Shop</span></button>
    <button id="map" title="City map (Tab)" aria-label="City map"><kbd>Tab</kbd><svg><use href="#mapIcon"/></svg><span>Map</span></button>
  </div>
- <div id="mult"><span></span></div>
+ <div id="mult"><span></span><small id="signal"></small></div>
+ <div id="tracker" hidden></div>
+ <div id="pips" hidden><div><i></i></div><div><i></i></div><div><i></i></div></div>
+ <button id="orbital" hidden><kbd>Q</kbd><svg><use href="#orbitIcon"/></svg><span>Orbital</span></button>
+ <div id="strikeHint" hidden></div>
+ <div id="film" hidden><strong></strong><span></span></div>
+ <div id="transit" hidden><svg><use href="#planet"/></svg><strong></strong><span>Generating island</span></div>
  <div id="state"></div>
  <button id="pauseGame" class="square" aria-label="Pause"><svg><use href="#pause"/></svg></button>
  <div id="reticle"><i></i><b></b></div>
@@ -102,6 +130,7 @@
    <button id="openShop"><span><svg><use href="#cash"/></svg>Shop</span></button>
    <button id="openMap"><span><svg><use href="#mapIcon"/></svg>City map</span></button>
    <button id="openControls">Controls</button><button id="openSettings">Settings</button>
+   <button id="pauseWorld">Worlds</button><button id="pauseLog">Changelog</button>
    <button id="quit">Main menu</button>
  </div>
  <div id="shopMenu">
@@ -110,12 +139,25 @@
    <p id="shopNote">Break blocks for cash. Keep your upgrades when you rebuild.</p>
  </div>
  <div id="mapMenu"></div>
+ <div id="logMenu"></div>
+ <div id="worldsMenu">
+   <div id="islandPlate"><svg><use href="#planet"/></svg><div><strong id="islandName"></strong><small id="coord"></small></div>
+    <button id="copyWorld"><svg><use href="#copy"/></svg><span>Copy link</span></button></div>
+   <input id="shareText" readonly hidden aria-label="World link">
+   <div id="exits"></div>
+   <div class="seedRow"><label for="seed">World seed</label><button id="random"><svg><use href="#shuffle"/></svg>Random</button></div>
+   <input id="seed" autocomplete="off" spellcheck="false" maxlength="64">
+   <div id="samples"><button>MAYHEM</button><button>MEGA-DUCK</button><button>GIANT-BOT</button></div>
+   <button id="explore" class="primary"><span><svg><use href="#play"/></svg>Explore</span></button>
+   <p>Cross any shore for a new island. A link shares the seed and island coordinates. Each player starts with a fresh city.</p>
+ </div>
  <div id="controlsMenu">
    <div id="keys">
     <p>Move / sprint <span><kbd>WASD</kbd> <kbd>Shift</kbd></span></p>
     <p>Look / fire / zoom <span><kbd>Mouse</kbd> <kbd>Left</kbd> <kbd>Right</kbd></span></p>
     <p>Switch tool <span><kbd>1–6</kbd> or <kbd>Wheel</kbd></span></p>
     <p>Upgrade shop / city map <span><kbd>B</kbd> <kbd>Tab</kbd></span></p>
+    <p>Worlds / orbital strike <span><kbd>N</kbd> <kbd>Q</kbd></span></p>
     <p>Jump / hold to boost <kbd>Space</kbd></p>
     <p>Toggle flight / descend <span><kbd>F</kbd> <kbd>C</kbd></span></p>
     <p>Slow motion / mayhem <span><kbd>T</kbd> <kbd>X</kbd></span></p>
@@ -126,7 +168,7 @@
     <p>Tap the tools to switch. Hold the arrow to boost. Tap Fly to hover, then look up or down as you move.</p>
     <p>Tap your cash for upgrades or the map to travel. Pause for slow motion or a fresh city.</p>
    </div>
-   <p class="note">Sweep the laser across a floor to cut a tower in half. Break 2,500 blocks to unleash Mayhem.</p>
+   <p class="note">Sweep the laser across a floor to cut a tower in half. Break 2,500 blocks to unleash Mayhem. Chain 1,200 blocks to draw out UFOs. Clear the skies to earn an orbital strike.</p>
  </div>
  <div id="settingsMenu">
     <label>Volume <input type="range" min="0" max="100" step="1" id="level"><output></output></label>
@@ -135,6 +177,7 @@
     <label>Camera shake <input type="checkbox" id="shake"></label>
     <label>Invert vertical look <input type="checkbox" id="invert"></label>
     <label><span>Angry gulls<small>Disturb a nest and the flock fights back.</small></span><input type="checkbox" id="birds"></label>
+    <label><span>UFO invasions<small>Storms, lightning and orbital rewards.</small></span><input type="checkbox" id="invasions"></label>
     <button class="textLink" id="credits">Sound credits</button>
  </div>
  <div id="creditsMenu"></div>

@@ -158,12 +158,37 @@ function contact(o,d,p,r,h=r) {
   return b>=0||det<0?Infinity:(-b-Math.sqrt(det))/a
 }
 
+// Choose a broad roof near each original roost on generated islands. Check
+// the whole skyline so a missing lot cannot start a phantom attack.
+function rooftops(city){
+  if(!city.seed)return roosts
+  const used=new Set()
+  return roosts.map(([x,_,z,yaw])=>{
+    let tower,dist=Infinity
+    for(const b of city.towers){
+      const d=(b.lot[0]-x)**2+(b.lot[1]-z)**2
+      if(d<dist&&!used.has(b)){tower=b;dist=d}
+    }
+    used.add(tower)
+    const heights=new Int16Array(23*23)
+    for(const i of tower.cells)heights[i%529]=Math.floor(i/529)+1
+    let best=-Infinity,slot
+    for(let i=0;i<529;i++)if(heights[i]){
+      let score=heights[i]*.32+Math.floor(i/23)*.1
+      for(const offset of [1,-1,23,-23,22,-22,24,-24])
+        score+=heights[i+offset]===heights[i]?4:heights[i+offset]>heights[i]?-12:0
+      if(score>best){best=score;slot=i}
+    }
+    return [tower.lot[0]+slot%23-11,heights[slot],tower.lot[1]+Math.floor(slot/23)-11,yaw]
+  })
+}
+
 export class Birds {
   constructor(scene,city,sound,ui){
     this.city=city
     this.sound=sound
     this.ui=ui
-    this.nests=roosts.map(([x,y,z,yaw],i)=>({
+    this.nests=rooftops(city).map(([x,y,z,yaw],i)=>({
       base:vec(x,y,z), bowl:vec(x,y+.94,z),
       bird:vec(x-.57*sin(yaw),y+2.181,z-.57*cos(yaw)),yaw,phase:i*3.79
     }))

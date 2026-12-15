@@ -8,8 +8,8 @@ const PI = Math.PI, TAU = 2 * PI, { sin, cos } = Math;
 const black = 0x101324, rubber = 0x151d2b, casing = 0x2a364c, steel = 0x667790,
   rim = 0xacbdd1, ceramic = 0xe9f3fa, gold = 0xff970f,
   amber = 0xffbf22, red = 0xf0381b, grape = 0x6034a6;
-const colors = [0x00c5ff, 0xff5210, 0xa025ff, 0x95ff13, 0xff3a22, 0x00ffc1];
-const bright = [0x74ffff, 0xffd340, 0xff79ff, 0xe7ff53, 0xffbd30, 0x82ffec];
+const colors = [0x00c5ff, 0xff5210, 0xa025ff, 0x95ff13, 0xff3a22, 0x00ffc1, 0x13ffbd];
+const bright = [0x74ffff, 0xffd340, 0xff79ff, 0xe7ff53, 0xffbd30, 0x82ffec, 0x61fcff];
 const iter = (n, fn) => { for (let i=0; i<n; i++) fn(TAU*i/n, i); };
 
 // Painted panels and blue-sky reflections, evaluated in camera space. The
@@ -246,6 +246,113 @@ function glowTexture() {
   return new T.CanvasTexture(canvas);
 }
 
+// A static navigational chart under a shader-driven radar sweep. Only time
+// and pulse intensity change, so the display needs no texture uploads in play.
+function orbitalDisplay(uniforms) {
+  const page=document.createElement('canvas');
+  page.width=768; page.height=416;
+  const c=page.getContext('2d');
+  c.fillStyle='#061d34'; c.fillRect(0,0,768,416);
+  c.fillStyle='#07394b'; c.fillRect(0,0,528,416);
+  c.save();
+  c.beginPath(); c.rect(0,0,528,416); c.clip();
+  c.translate(264,208); c.rotate(.37);
+  // A waterfront, diagonal boulevard and bright outlines of city blocks.
+  const lots=[
+    [-4,-2,2,1],[-4,-1,1,1],[-3,-1,1,1],[-5,1,2,2],[-3,1,1,2],
+    [-2,-4,1,2],[-2,-2,1,1],[-2,-1,1,1],[-2,1,1,1],[-2,2,1,1],
+    [-1,-4,1,1],[-1,-3,1,2],[-1,-1,1,1],[-1,1,1,2],
+    [0,-5,2,1],[0,-4,2,2],[0,-2,1,1],[1,-2,1,1],[0,-1,2,1],
+    [0,1,1,1],[0,2,2,2],[1,1,1,1],[2,1,1,2],[2,-3,1,3],[3,-3,2,3],
+    [3,1,2,2],[3,3,2,1],[4,-4,1,1]
+  ];
+  for(const [x,y,w,h] of lots){
+    c.fillStyle='#126479'; c.strokeStyle='#2395a3'; c.lineWidth=2;
+    c.fillRect(x*59+4,y*59+4,w*59-8,h*59-8);
+    c.strokeRect(x*59+4,y*59+4,w*59-8,h*59-8);
+  }
+  c.restore();
+  c.lineWidth=1.5; c.strokeStyle='#68f3ff36';
+  for(let i=0;i<18;i++){
+    c.beginPath(); c.moveTo(i*32+8,0); c.lineTo(i*32+8,416); c.stroke();
+    c.beginPath(); c.moveTo(0,i*32+16); c.lineTo(528,i*32+16); c.stroke();
+  }
+  c.strokeStyle='#6dffe7'; c.lineWidth=3;
+  for(const r of [78,132,174]){
+    c.beginPath(); c.arc(264,208,r,0,TAU); c.stroke();
+    c.setLineDash([6,7]);
+  }
+  c.setLineDash([]);
+  c.translate(264,208);
+  for(let i=0;i<4;i++){
+    c.rotate(PI/2); c.fillStyle='#a5fff0'; c.fillRect(-2,56,4,144);
+    c.fillStyle='#26ffba'; c.fillRect(-5,93,10,26);
+  }
+  c.setTransform(1,0,0,1,0,0);
+  for(const [x,y] of [[15,15],[513,15],[15,401],[513,401]]){
+    c.fillStyle='#cffff5';c.fillRect(x,y,x>264?-33:33,y>208?-5:5);
+    c.fillRect(x,y,x>264?-5:5,y>208?-33:33);
+  }
+  c.fillStyle='#31dcd8'; c.fillRect(536,0,3,416);
+  c.fillStyle='#123e51'; c.fillRect(550,12,206,392);
+  c.textAlign='center'; c.fillStyle='#c8fffa';
+  c.font='900 45px Arial, sans-serif'; c.fillText('ORBIT',654,68);
+  // Paired solar panels and transmitter.
+  c.save(); c.translate(652,165); c.rotate(-.53);
+  c.fillStyle='#9fffee'; c.fillRect(-24,-21,48,42); c.fillRect(-65,-5,130,10);
+  for(const s of [-1,1]) {
+    c.fillStyle='#22edff'; c.fillRect(37*s,-31,47*s,62);
+    c.fillStyle='#0a6179'; c.fillRect(57*s,-31,4*s,62); c.fillRect(37*s,-2,47*s,4);
+  }
+  c.fillStyle='#ffbc3d';
+  c.beginPath(); c.arc(0,31,26,0,PI); c.fill();
+  c.fillRect(-3,48,6,18); c.fillRect(-7,62,14,9);
+  c.restore();
+  c.fillStyle='#55ffe0'; c.font='900 36px Arial, sans-serif'; c.fillText('LINK',655,301);
+  c.fillStyle='#061c32'; c.fillRect(565,319,177,70);
+  const chart=new T.CanvasTexture(page);
+  chart.anisotropy=4;
+  const glass=new T.ShaderMaterial({
+    uniforms:{chart:{value:chart},clock:uniforms.clock,boost:uniforms.boost},
+    vertexShader:`
+      varying vec2 st;
+      void main(){
+        st=uv;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 st;
+      uniform sampler2D chart;
+      uniform float clock,boost;
+      void main(){
+        vec3 col=texture2D(chart,st).rgb;
+        vec2 p=st*vec2(768.,416.)-vec2(264.,208.);
+        if(p.x<264.){
+          float r=length(p);
+          float angle=mod(atan(p.y,p.x)+clock*2.7,6.283185);
+          float sweep=exp(-angle*1.65)*(1.-smoothstep(161.,194.,r));
+          float wave=abs(r-mod(clock*108.,168.));
+          col+=vec3(.02,.84,.42)*(sweep+.33*(1.-smoothstep(0.,6.,wave)));
+          float target=max(abs(p.x),abs(p.y));
+          float cross=1.-smoothstep(4.,8.,min(abs(p.x),abs(p.y)));
+          float lock=1.-smoothstep(1.,6.,abs(target-38.+11.*boost));
+          col=mix(col,vec3(1.,.72,.09),max(lock,cross*(1.-smoothstep(18.,23.,target))));
+          col+=vec3(1.,.62,.24)*exp(-r*.036)*(.85+.35*sin(clock*7.));
+        }else if(p.y< -124.&&p.y> -180.&&p.x>310.&&p.x<472.){
+          float b=(p.x-310.)/27.;
+          if(fract(b)<.76)col=mix(vec3(.13,.41,.42),vec3(.16,1.,.66),step(floor(b),4.8+.65*sin(clock*5.)));
+        }
+        col*=.94+.06*sin(st.y*407.+clock*8.);
+        col+=vec3(.06,.22,.21)*pow(max(0.,cos(st.x*4.+st.y*2.+clock)),35.);
+        gl_FragColor=vec4(pow(col,vec3(2.2)),1.);
+        #include <colorspace_fragment>
+      }`
+  });
+  const face=new T.Mesh(new T.PlaneGeometry(1.954,1.058),glass);
+  face.position.set(-.043,0,.03);
+  return face;
+}
+
 class Tool {
   constructor(index, glow) {
     this.index = index;
@@ -263,7 +370,8 @@ class Tool {
     if(index===3) this.saw();
     if(index===4) this.meteor();
     if(index===5) this.glove();
-    this.body.band(4.21,5.97,.587,rubber,.017);
+    if(index===6) this.wrist();
+    else this.body.band(4.21,5.97,.587,rubber,.017);
     this.body.finish();
     this.spin = this.rotor.finish();
     this.speed = 0;
@@ -704,6 +812,117 @@ class Tool {
     b.band(4.036,4.342,.671,casing,.034);
     this.halo(.95,.582,2.704,.566,.36);
   }
+  wrist(){
+    const b=this.body, s=this.rotor, navy=0x172b46, enamel=0xff8514, flame=0xff5d0c, mint=0x49ffbf;
+    // The local X axis follows the forearm. The glass sits at Z=0.
+    const knuckles=new Parts(this.group,this.mat);
+    const panel=(part,shift)=>(x,y,z,w,h,d,c,r=.021,shine,ry=0,rz=0)=>{
+      const g=r?bevelPanel(w,h,d,r):new T.BoxGeometry(w,h,d);
+      part.put(g.rotateY(ry).rotateZ(rz).translate(x-shift.x,y,z-shift.z),c,shine);
+    };
+    const hinge={x:2.41,z:-.831};
+    const plate=panel(b,{x:0,z:0}), digit=panel(knuckles,hinge);
+    plate(-2.31,0,-1.03,7.53,1.18,1.12,navy,.175);
+    plate(-3.79,0,-1.04,4.76,1.344,1.219,ceramic,.19);
+    for(const x of [-3.02,-2.83,-1.62,1.44]){
+      plate(x,0,-1.04,.138,1.412,1.274,rubber,.05);
+      plate(x,0,-1.04,.067,1.436,1.292,casing,.025);
+    }
+    plate(-2.56,0,-1.035,.308,1.417,1.272,enamel,.082);
+    plate(-2.09,0,-.415,.808,.781,.125,navy,.062);
+    for(let i=0;i<4;i++)plate(-2.33+.161*i,0,-.341,.069,.612,.018,amber,.004,.28,0,-.235);
+    // Split straps pass behind the case and close with orange buckles.
+    for(const side of [-1,1]){
+      const x=side*1.056;
+      plate(x,0,-1.017,.586,1.512,1.383,rubber,.113);
+      plate(x,0,-1.025,.471,1.566,1.439,casing,.08);
+      for(const y of [-.698,.698]){
+        plate(x,y,-.643,.493,.215,.799,black,.049);
+        plate(x,y,-.689,.31,.234,.543,enamel,.022);
+        plate(x,y,-.763,.137,.242,.067,steel,.015);
+      }
+    }
+    // Glove and folded fingers. The thumb curls around the lower edge.
+    plate(1.604,0,-1.04,.348,1.383,1.162,flame,.083);
+    plate(1.693,0,-1.024,.117,1.41,1.217,black,.038);
+    plate(2.205,-.002,-1.041,1.319,1.462,.926,rubber,.182);
+    plate(2.149,.048,-.599,.858,1.159,.209,navy,.092);
+    plate(2.062,.084,-.487,.595,1.044,.117,enamel,.049);
+    plate(2.044,.084,-.426,.477,.844,.062,ceramic,.036);
+    plate(2.044,.084,-.385,.145,.612,.047,navy,.018);
+    plate(2.044,.084,-.356,.067,.424,.018,mint,.005,-1.1);
+    for(let i=0;i<4;i++){
+      const y=-.532+i*.357, x=2.752+[.044,.12,.037,-.143][i];
+      digit(x,y,-.918,.74,.336,.694,navy,.083);
+      digit(x+.248,y,-1.27,.494,.313,.772,black,.098,.28,.282);
+      digit(x-.023,y,-.574,.631,.305,.178,i?casing:enamel,.055);
+      digit(x+.185,y,-.536,.206,.298,.186,i?steel:amber,.056,.56,.27);
+      digit(x-.152,y,-.468,.159,.186,.047,rubber,.013);
+      digit(x-.152,y,-.442,.063,.133,.018,i?rim:amber,.004);
+    }
+    this.fingers=knuckles.finish();
+    this.fingers.position.set(hinge.x,0,hinge.z);
+    plate(2.103,-.684,-.912,.877,.513,.602,navy,.101,.31,0,-.379);
+    plate(2.441,-.849,-1.148,.613,.372,.708,rubber,.111,.24,.307,-.049);
+    plate(2.083,-.815,-.656,.563,.272,.216,enamel,.061,.4,0,-.38);
+    // Recessed display, white shock corners and a raised amber perimeter.
+    plate(0,0,-.413,2.528,1.524,.611,black,.151);
+    plate(0,0,-.267,2.636,1.687,.371,flame,.098);
+    plate(0,0,-.159,2.61,1.61,.296,enamel,.079,.55);
+    plate(-.043,0,-.072,2.122,1.206,.163,navy,.059);
+    plate(-.043,0,.001,2.019,1.135,.045,black,.021);
+    for(const x of [-1.144,1.144])for(const y of [-.665,.665]){
+      plate(x,y,-.196,.41,.36,.484,ceramic,.081);
+      plate(x,y,.045,.243,.217,.024,rim,.008);
+      for(const [r,z,c] of [[.088,.068,black],[.061,.081,steel],[.027,.091,rubber]]){
+        b.put(new T.CylinderGeometry(r,r,.017,6).rotateX(PI/2).translate(x,y,z),c);
+      }
+    }
+    for(const y of [-.676,.676]){
+      plate(-.038,y,-.029,1.795,.137,.072,enamel,.023,.34);
+      plate(-.484,y,.01,.801,.122,.042,navy,.016);
+      if(y>0){
+        for(let i=0;i<5;i++)plate(-.78+.146*i,y,.034,.099,.063,.023,mint,.007,-10-i*1.2);
+      }else{
+        for(let i=0;i<7;i++)plate(-.791+.103*i,y,.037,.052,.11,.015,amber,.005,.35,0,-.38);
+      }
+    }
+    for(let i=0;i<5;i++)plate(.315+.101*i,.675,.01,.045,.111,.024,rubber,.006,.2,0,-.27);
+    plate(.573,-.676,.019,.459,.084,.031,black,.006);
+    plate(.573,-.676,.041,.354,.047,.021,this.hot,.008,-1.1);
+    plate(-1.322,0,-.171,.082,.871,.282,amber,.039);
+    for(let i=0;i<6;i++)plate(-1.364,-.306+i*.122,-.153,.032,.072,.149,navy,.006);
+    // Rubberised side keys, knurled dial and communication mast.
+    for(let i=0;i<3;i++){
+      const y=.306-i*.309;
+      plate(-1.197,y,-.019,.18,.254,.14,navy,.032);
+      plate(-1.197,y,.052,.108,.181,.036,i===0?red:steel,.011);
+      plate(-1.197,y,.074,.042,.113,.016,i===0?amber:rim,.005,i===0?-10:.57);
+    }
+    plate(1.13,0,-.042,.277,.998,.191,navy,.052);
+    for(const [r,z,c] of [[.167,.092,black],[.126,.138,amber],[.081,.17,casing],[.039,.191,this.hot]]){
+      b.put(new T.CylinderGeometry(r,r,.064,12).rotateX(PI/2).translate(1.137,-.231,z),c,c===this.hot?-1.31:.52);
+    }
+    for(let i=0;i<3;i++)plate(1.127,.106+.111*i,.066,.148,.056,.029,i<2?mint:amber,.005,-10-i*2.7);
+    plate(-.872,.814,-.302,.344,.291,.309,navy,.035);
+    plate(-.871,.975,-.302,.217,.199,.228,steel,.029);
+    plate(-.871,1.192,-.302,.139,.391,.142,rubber,.019);
+    plate(-.871,1.364,-.302,.157,.109,.162,flame,.022);
+    plate(-.871,1.424,-.302,.124,.084,.136,amber,.016,-11);
+    plate(.584,.817,-.291,.621,.124,.201,black,.016);
+    for(let i=0;i<4;i++)plate(.373+i*.14,.879,-.291,.103,.071,.177,steel,.014);
+    this.group.add(orbitalDisplay(this.mat.uniforms));
+    // The floating ring casts a faint cyan haze onto the chart below it.
+    for(let i=0;i<4;i++){
+      const a=i*PI/2;
+      s.put(new T.TorusGeometry(.343,.014,5,12,1.082).rotateZ(a+.244),this.hot,-1.08);
+      s.panel(a,.341,0,.049,.097,.027,i%2?mint:amber,.008,0,0,-1.17);
+    }
+    s.put(new T.TorusGeometry(.171,.009,5,40),mint,-1.17);
+    s.panel(.481,.347,.015,.057,.057,.049,ceramic,.008,0,0,-1.2);
+    this.halo(0,0,.126,.953,.117).position.x=-.306;
+    this.halo(0,0,.134,.386,.333).position.set(-.402,.681,.083);
+  }
   animate(dt,t,fire,kick) {
     this.speed += (fire-this.speed)*(1-Math.exp(-dt*12));
     this.mat.uniforms.boost.value = this.speed;
@@ -747,6 +966,11 @@ class Tool {
         const curl=.028*sin(t*2.3+a)-this.speed*.188+kick*.139;
         joint.rotation.set(curl,0,a,'ZXY');
       }
+    } else if(this.index===6) {
+      this.fingers.rotation.y=.12+.103*sin(t*2.83)+.39*this.speed;
+      this.spin.rotation.z += dt*(.57+this.speed*3.86);
+      this.spin.position.set(-.306,0,.176+.038*sin(t*3.19)+.13*this.speed);
+      this.spin.scale.setScalar(1-.24*this.speed);
     }
     for(const {s,size,intensity} of this.flares) {
       const power = .93 + .07*sin(t*5) + this.speed*(.63+.13*sin(t*23));
@@ -788,6 +1012,19 @@ export class Rig {
     const narrow = 1-T.MathUtils.smoothstep(aspect,.44,1.33);
     const sway = move*.052*sin(this.stride);
     const lift = .011*sin(time*1.85)+move*.049*sin(2*this.stride+.6);
+    if(index===6){
+      const g=this.carriage;
+      const z=4.82+Math.max(0,3.737/aspect-2.37)+.37*this.drop-.058*aim;
+      const y=.789-.068*narrow;
+      g.position.set(
+        (.236+.262*narrow-.5)*1.4*aspect*z+sway-.29*this.drop,
+        (.5-y)*1.4*z+lift-.13*kick-3.1*this.drop,-z
+      );
+      g.rotation.set(-.374+.033*sin(time*1.63)-.131*kick-.4*this.drop,
+        .399+.061*sin(time*1.187)+.031*aim, .22+.063*narrow-.31*this.drop-.41*sway,'YXZ');
+      g.updateMatrixWorld(true);
+      return;
+    }
     const force = kick * [ .19,1,.69,.52,.78,.39 ][index];
     const jitter = index===0 ? .008*fire : 0;
     const g = this.carriage;

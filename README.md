@@ -1,8 +1,8 @@
-# Laser Mayhem v2.0.0
+# Laser Mayhem v2.1.0
 
 [Play Laser Mayhem](https://laser-mayhem.vercel.app/)
 
-An original first-person destruction sandbox for WebGL 2 browsers. The 598 × 598 island has 203 buildings, 562,555 structural blocks and six districts. There is no timer, health bar or ammo limit.
+An original first-person destruction sandbox for WebGL 2 browsers. The original 598 × 598 Mayhem Island has 203 buildings, 562,555 structural blocks and six districts. There is no timer, health bar or ammo limit.
 
 ## First run
 
@@ -18,6 +18,9 @@ The black hole gathers nearby pieces and flings them outward. Each 2,500 broken 
 | Buzzsaw, meteor, grav glove | 4, 5, 6 after purchase |
 | Cycle unlocked tools | Scroll wheel |
 | Shop and city map | B and Tab |
+| Worlds and share links | N |
+| Raise or lower the orbital terminal | Q |
+| Confirm the marked strike | Left click |
 | Sprint | Shift |
 | Jump or boost | Tap or hold Space |
 | Toggle flight | F |
@@ -30,6 +33,20 @@ The black hole gathers nearby pieces and flings them outward. Each 2,500 broken 
 | Mute | M |
 
 On touchscreens, move with the left stick and drag to look. Drag the fire button to keep aiming as you shoot. Hold the up arrow to boost. Tap Fly and move in the direction you are looking. Tap your cash to shop or the map to travel. Pause for slow motion, settings and rebuilding.
+
+## Orbital Strike
+
+Keep breaking blocks less than 3.25 seconds apart. A 1,200-block combo attracts a thunderstorm. The first wave will also find you after 78 seconds of game time. Look up and follow the colored markers. Knock down both saucers and wait for them to crash. Later waves alternate between three and two saucers.
+
+Press **Q** or tap **Orbital** to raise the wrist terminal. Aim the projected circle over the city and fire. You can cancel with the same button and keep your charge. The camera follows the tungsten bolt through reentry, then returns to the city to show the impact. Debris and surviving sections stay destructible.
+
+One unused strike carries over between visits on the same browser. Spend it to start a 45-second cooldown. The next wave arrives after 145 seconds unless a new combo calls it in earlier. In Settings you can disable UFO invasions and camera shake separately.
+
+## Worlds
+
+Walk or fly across any shore to reach another island. The four illuminated gates mark the main routes. Use **Worlds** from the title, pause screen or map to enter a seed, pick a neighbor or copy a link including your island coordinates. Try [MEGA-DUCK](https://laser-mayhem.vercel.app/?seed=MEGA-DUCK&x=0&z=0) or [GIANT-BOT](https://laser-mayhem.vercel.app/?seed=GIANT-BOT&x=0&z=0). Seeds are case sensitive. MAYHEM at (0, 0) always opens the original city.
+
+The seed and coordinates determine the buildings and scenery. Friends each get their own fresh copy of the same island. Only one island is simulated at a time. While you explore, the game remembers building damage, fallen sections, broken props, nests and strike marks for up to 16 other damaged islands. Tiny loose particles disappear when you leave. Reloading or starting a new game clears this history.
 
 ## Earn, unlock and travel
 
@@ -60,10 +77,18 @@ For the static production build, run `npm run build` and serve `dist/`. Use `npm
 - `layout.js`, `architecture.js` and `island.js` supply the buildings, waterfront, streets, vegetation and breakable props. `lod.js` builds lightweight façades for distant lots. The detailed collision grid stays available for every building.
 - `blocks.js` traces shots through occupied cells. Six-neighbour searches identify disconnected sections. An estimate of the strength and balance of each floor can also trigger a collapse. Rapier simulates rotating rigid bodies with voxel colliders at 60 Hz. Hard impacts can split a section into smaller connected pieces and damage neighbours. The cutting code transforms subsequent hits into the moving grid.
 - Structural pieces of at least eight cells stay in the scene until destroyed, lost at sea or reset. Loose debris uses a pool of up to 13,000 instances, a spatial hash for approximate impacts and a height field for settling. These small particles expire or get recycled. The terrain, distant scenery and starting platform are fixed. The physics are tuned for arcade play.
+- `seeds.js` and `islands.js` handle world addresses, island transitions and structural snapshots. `orbital.js` coordinates `invasion.js`, `storm.js` and `strike.js`.
 - `world.js` coordinates movement and tools. `rig.js`, `effects.js`, `ordnance.js`, `birds.js` and `duck.js` generate their visuals. `main.js`, `career.js` and `map.js` handle controls, progression and navigation.
-- `audio.js` plays two locally bundled banks of 70 cues with varied takes, distance filtering, stereo position, street reflections and compression. [Sound sources and credits](CREDITS.md).
+- `audio.js` plays three locally bundled banks of 85 cues with varied takes, distance filtering, stereo position, street reflections and compression. [Sound sources and credits](CREDITS.md).
 - The title art is a separate illustration. Gameplay uses real-time Three.js geometry. The fonts are Anton, Barlow and Barlow Condensed from Fontsource.
 
 ## Verification
 
-`npm test` checks the map, structural connectivity, impact fractures, rotated ray hits, recutting and throwing fallen sections, total demolition, rebuilding, bird encounters, purchases, movement upgrades and local saves.
+`npm test` checks the map, structural connectivity, impact fractures, rotated ray hits, recutting and throwing fallen sections, total demolition, rebuilding, bird encounters, purchases, movement upgrades, local saves, seeded layouts, island restoration, UFO encounters, strike rewards and release metadata.
+
+## Releasing an update
+
+1. Set the version in `package.json`, `package-lock.json`, this heading, the title menu and social metadata in `index.html`.
+2. Prepend the new version and player-facing changes to `notes` in `expansion.js`. Preserve the older entries so both changelog menus retain the release history.
+3. When the cover changes, give the image a fresh filename in `public/` and update both social image links. Use a 1200 × 630 JPEG.
+4. Run `npm test` and `npm run build`, then check the title, pause menu, a seeded link and the preview image on the deployed site.

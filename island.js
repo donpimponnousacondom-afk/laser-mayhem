@@ -206,7 +206,7 @@ function ocean(scene) {
   const clock={value:0};
   const geometry=new T.PlaneGeometry(1910,1910,52,52).rotateX(-Math.PI/2);
   const sea = new T.Mesh(geometry,new T.ShaderMaterial({
-    uniforms:{uTime:clock},
+    uniforms:{uTime:clock,weather:{value:new T.Vector3()}},
     vertexShader:`
       uniform float uTime;
       varying vec3 vWorld;
@@ -219,6 +219,7 @@ function ocean(scene) {
     fragmentShader:`
       varying vec3 vWorld;
       uniform float uTime;
+      uniform vec3 weather;
       float hash(vec2 p) {
         vec3 p3=fract(vec3(p.xyx)*.1031);
         p3+=dot(p3,p3.yzx+33.33);
@@ -253,6 +254,24 @@ function ocean(scene) {
         // The water's far edge meets the same haze as the sky below horizontal.
         float veil=.22*exp(-2.7*length(d-normalize(vec3(-130.,90.,-200.))));
         color=mix(color,vec3(.74,.924,.976)+veil*vec3(1.,.86,.69),smoothstep(65.,400.,range));
+        if(weather.x>0.){
+          vec3 haze=vec3(.136,.172,.34)+weather.y*vec3(.1,.124,.188);
+          vec3 sea=color*vec3(.12,.22,.38)+weather.y*vec3(.08,.14,.24);
+          vec3 angry=mix(sea,haze,smoothstep(55.,225.,range));
+          // Match the composited sky across the full storm transition.
+          vec3 blend=mix(sqrt(color),sqrt(angry),smoothstep(0.,.94,weather.x));
+          color=blend*blend;
+        }
+        if(weather.z>0.){
+          // Pull the atmospheric rim into view as the camera enters orbit.
+          float rho=length(p)/(502.+1150.*pow(1.-weather.z,3.));
+          if(rho>1.) discard;
+          vec3 deep=mix(vec3(.006,.37,.62),vec3(.004,.045,.23),smoothstep(0.,125.,sand));
+          deep*=.86+.04*floor(6.*w);
+          deep+=vec3(.07,.31,.52)*pow(rho,6.);
+          deep+=vec3(.31,.6,.75)*pow(rho,32.);
+          color=mix(color,deep,smoothstep(.03,.93,weather.z));
+        }
         gl_FragColor=vec4(color,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -261,13 +280,23 @@ function ocean(scene) {
   sea.name='Lagoon';
   sea.renderOrder=2;
   scene.add(sea);
-  return clock;
+  return sea.material.uniforms;
 }
 
 // Boxes are axis-aligned even when rotated onto another street. This makes the
 // collider, visible geometry and pieces returned to the debris solver identical.
-export function makeIsland(scene) {
+export function makeIsland(scene, islandSeed=0, palette=0) {
   let seed=63871;
+  const style=Math.abs(palette|0)%6;
+  // Spring blossom, autumn, lagoon, lemon and lilac in addition to the original leaves.
+  const hues=[0,-.36,-.19,.166,-.095,.48];
+  const recolors=new Map();
+  function recolor(color,turn) {
+    if(!style) return color;
+    const key=color+turn*0x1000000;
+    if(!recolors.has(key)) recolors.set(key,tint.setHex(color).offsetHSL(turn,0,0).getHex());
+    return recolors.get(key);
+  }
   function rand() {
     seed=Math.imul(seed,1664525)+1013904223|0;
     return (seed>>>0)/4294967296;
@@ -294,6 +323,13 @@ export function makeIsland(scene) {
     props.push(owner);
   }
   function box(x,y,z,w,h,d,color){
+    if(style&&owner) {
+      if(owner.kind==='car' || owner.kind==='container') color=recolor(color,style*.117);
+      else if(owner.kind==='tree'||owner.kind==='palm'||owner.kind==='hedge'||owner.kind==='pine') {
+        const green=(color>>8)&255;
+        if(green>Math.max(color>>16,color&255)) color=recolor(color,hues[style]);
+      }
+    }
     const block={
       x:ox+ex*x-ez*z,y,z:oz+ez*x+ex*z,
       w:ex?w:d,h,d:ex?d:w,color
@@ -337,12 +373,12 @@ export function makeIsland(scene) {
   }
 
   firmament(scene);
-  const clock=ocean(scene);
+  const {uTime:clock}=ocean(scene);
 
   // Keeping the original 36 m UV phase locks the old centre to the new avenues.
   const asphalt=streetTile(true,rand), paving=streetTile(false,rand);
   // Keep the original downtown layout independent of texture resolution.
-  const blockSeed=-1919773761;
+  const blockSeed=-1919773761^Math.imul(islandSeed,2654435761);
   seed=blockSeed;
   const floor=new T.PlaneGeometry(587,587).rotateX(-Math.PI/2);
   const uv=floor.getAttribute('uv');
@@ -423,6 +459,87 @@ export function makeIsland(scene) {
       }
       offshore.push(batch(wall,'Breakwater'));
     }
+  }
+
+  // Four walk-through transfer gates. The lit sides, fins and lane arrows are
+  // batched. One animated field material powers all four arches.
+  const gateGlow=new T.MeshBasicMaterial();
+  const field=new T.ShaderMaterial({
+    uniforms:{uTime:clock},transparent:true,side:T.DoubleSide,depthWrite:false,
+    vertexShader:`
+      varying vec2 coord;
+      varying float range;
+      void main(){
+        coord=uv;
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        range=length(p.xyz);
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader:`
+      uniform float uTime;
+      varying vec2 coord;
+      varying float range;
+      void main(){
+        vec2 p=coord*2.-1.;
+        float t=uTime;
+        float edge=max(abs(p.x),abs(p.y));
+        float pulse=.5+.5*cos(24.*edge+5.*t);
+        float lane=floor(p.x*34.);
+        float speed=fract(sin(lane*13.4)*43.7);
+        float dust=step(.968,fract(p.y*.69+speed-t*(.16+.2*speed)));
+        float lines=step(.945,fract(18.*p.y+t*.6));
+        vec3 col=mix(vec3(.006,.17,.45),vec3(.02,.91,1.),edge*edge);
+        col+=vec3(.28,.64,1.)*(dust*.91+lines*.13+pulse*.29+pow(edge,11.));
+        float alpha=.52+.35*edge*edge+.09*lines+.35*dust;
+        gl_FragColor=vec4(col,min(1.,alpha)*(1.-smoothstep(102.,255.,range)));
+        #include <colorspace_fragment>
+      }`
+  });
+  const door=new T.PlaneGeometry(9.46,9.98);
+  for(let q=0;q<4;q++){
+    const frame=[],glow=[],steel=0x203253,rim=0x485d7d,gold=0xffac20,ice=0x5dffff;
+    place(0,0,q,frame);
+    const panel=new T.Mesh(door,field);
+    panel.name='Crossing';
+    panel.position.set(-ez*297,5.02,ex*297);
+    panel.rotation.y=-q*Math.PI/2;
+    panel.renderOrder=1;
+    scene.add(panel);
+    box(0,-.22,299.24,10.8,.60,11.5,steel);
+    box(0,.068,299.24,9.7,.054,11.49,rim);
+    box(0,10.69,297,9.7,1.81,2.4,steel);
+    box(0,11.52,297,6.12,.52,2.55,rim);
+    box(0,10.77,297,4.59,2.57,2.72,steel);
+    for(const s of [-1,1]){
+      box(s*5.69,4.35,297,1.87,8.7,2.26,steel);
+      box(s*5.97,1.17,297,2.48,2.34,3.98,rim);
+      box(s*6.51,4.25,297,.91,6.85,2.57,rim);
+      box(s*6.56,6.47,297,.96,.91,2.67,gold);
+      box(s*5.71,8.61,297,1.94,1.59,2.58,rim);
+      box(s*4.77,9.45,297,1.93,1.95,2.45,steel);
+      box(s*4.13,10.43,297,1.87,1.88,2.44,gold);
+      box(s*6.68,1.16,297,1.24,.57,4.08,gold);
+      box(s*5.03,.15,299.24,.47,.27,11.48,steel);
+    }
+    active=glow;
+    box(0,9.65,297,7.88,.37,2.16,ice);
+    for(const s of [-1,1]){
+      box(s*4.66,4.33,297,.35,8.54,2.53,ice);
+      box(s*4.18,8.35,297,1.27,.45,2.51,ice);
+      box(s*3.68,8.93,297,.34,1.11,2.48,ice);
+      box(s*5.54,5.16,297,.36,5.51,2.39,0x24d4ff);
+      box(s*5.48,1.36,297,.67,1.66,4.09,0xffcb43);
+      box(s*5.02,.303,299.24,.25,.06,11.48,ice);
+      for(let k=0;k<8;k++) box(s*3.97,.115,294.33+k*1.41,.84,.05,.67,k%2?gold:ice);
+      for(let j=0;j<2;j++) for(let i=0;i<5;i++){
+        box(s*(.19+i*.34),11.53-j*.86-i*.13,297,.35,.41,2.82,j?ice:gold);
+      }
+    }
+    for(let j=0;j<3;j++) for(let i=-5;i<=5;i++){
+      box(i*.38,.126,296.4+3.1*j-Math.abs(i)*.34,.384,.044,.83,j===1?gold:ice);
+      box(i*.38,-.073,285.5+3.42*j-Math.abs(i)*.34,.384,.034,.83,j===1?gold:ice);
+    }
+    offshore.push(batch(frame,'Transit arch',true),batch(glow,'Guidance lights',false,gateGlow));
   }
 
   function palm(x,z,q,scale=1) {
@@ -790,6 +907,7 @@ export function makeIsland(scene) {
     for(let i=0;i<32;i++) {
       const s=-279+i*18,x=a*s-b*296,z=b*s+a*296;
       const style=districtAt(x,z);
+      if(Math.abs(s)<10) continue;
       (style===1?fir:style===5?beacon:palm)(x,z,q,1.1);
       if(i%2===0) seat(x+4*a-b,z+4*b+a,q);
       else lights[style](x+3*a+1.6*b,z+3*b-1.6*a,(q+2)%4);
@@ -855,12 +973,12 @@ export function makeIsland(scene) {
     if(kind==='palm' || kind==='tree' || kind==='pine') {
       solid(.36*h,.43,h*.73,.43,0x855338);
       if(kind==='palm') {
-        solid(.83*h,w,1.08,d*.37,0x429e37);
-        solid(.84*h,w*.38,1.2,d,0x71b831);
+        solid(.83*h,w,1.08,d*.37,recolor(0x429e37,hues[style]));
+        solid(.84*h,w*.38,1.2,d,recolor(0x71b831,hues[style]));
       } else if (kind==='pine') {
-        solid(.5*h,w*.9,h*.52,d*.9,0x19735b);
-        solid(.81*h,w*.52,h*.39,d*.52,0x278859);
-      } else solid(.72*h,w*.92,h*.51,d*.92,0x69af33);
+        solid(.5*h,w*.9,h*.52,d*.9,recolor(0x19735b,hues[style]));
+        solid(.81*h,w*.52,h*.39,d*.52,recolor(0x278859,hues[style]));
+      } else solid(.72*h,w*.92,h*.51,d*.92,recolor(0x69af33,hues[style]));
     } else if(kind==='lamp') {
       let b=o.parts[0];
       solid(h-.21,w>.99?w:.44,.33,d>.99?d:.44,0x465b68);
@@ -930,6 +1048,23 @@ export function makeIsland(scene) {
     for(const o of props) if(o.dead) {
       contactShadow(o);
       o.dead=false;
+      dirty.add(o.sector);
+    }
+    flush();
+  }
+  function snapshot() {
+    const ids=[];
+    for(const o of props) if(o.dead) ids.push(o.index);
+    return ids;
+  }
+  function restore(indices=[]) {
+    const removed=new Set(indices);
+    for(const o of props) {
+      const dead=removed.has(o.index);
+      if(dead===o.dead) continue;
+      o.dead=dead;
+      if(dead) contact.setMatrixAt(o.index,temp.makeScale(0,0,0));
+      else contactShadow(o);
       dirty.add(o.sector);
     }
     flush();
@@ -1005,12 +1140,16 @@ export function makeIsland(scene) {
   }
   function heightAt(x,z) {
     const size=Math.max(Math.abs(x),Math.abs(z));
+    if(size>=293.5 && size<305 && Math.min(Math.abs(x),Math.abs(z))<5.4) return .08;
     if(size>299) return -2.65;
     if(size>293.5) return 0;
     return Math.abs(x-Math.round(x/36)*36)<5.5||Math.abs(z-Math.round(z/36)*36)<5.5?-.08:0;
   }
   // Distant green tablelands. A broad terraced silhouette breaks up the
   // horizon without resembling another playable city.
+  const keys=new T.Group();
+  keys.name='Outer banks';
+  scene.add(keys);
   for(let i=0;i<26;i++) {
     const islands=[];
     const theta=(i+rand()*.63)*TAU/26;
@@ -1038,7 +1177,9 @@ export function makeIsland(scene) {
         box(dx,h+height-1.98,dz,3.51,1.68,3.5,0x51af37);
       }
     }
-    offshore.push(batch(islands,'Outer keys'));
+    const key=batch(islands,'Outer keys');
+    keys.add(key);
+    offshore.push(key);
   }
 
   // Coloured undersides give the passing cumulus banks their soft shade.
@@ -1131,5 +1272,5 @@ export function makeIsland(scene) {
     birds.instanceMatrix.needsUpdate=!!wingPart;
   }
   update(0,0);
-  return {update,heightAt,damage,blocked,raycast,reset};
+  return {update,heightAt,damage,blocked,raycast,reset,snapshot,restore};
 }

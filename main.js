@@ -1,3 +1,5 @@
+import {showWorlds,eventHUD} from './expansion.js'
+import {readAddress,shareURL} from './seeds.js'
 import {Career,upgrades,cash} from './career.js'
 import {showMap} from './map.js'
 import {lots} from './layout.js'
@@ -6,19 +8,22 @@ import credits from './CREDITS.md?raw'
 const $=id=>document.getElementById(id)
 const world=$('world'),hud=$('hud'),dlg=$('dialog')
 const career=new Career()
+let selected=readAddress(location.href)
 const sound=new Sound()
+textHome()
+function textHome(){$('homeName').textContent=selected.name}
 sound.pause(true)
 $('cityTotal').textContent='/ '+lots.length
 setInterval(()=>career.save(),950)
 window.addEventListener('pagehide',()=>career.save())
-const prefs={level:83,sensitivity:100,quality:'auto',shake:true,invert:false,birds:true}
+const prefs={level:83,sensitivity:100,quality:'auto',shake:true,invert:false,birds:true,invasions:true}
 try{Object.assign(prefs,JSON.parse(localStorage.getItem('mayhem.settings')||'{}'))}catch{}
 const touch=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0&&innerWidth<1100
 document.body.classList.toggle('touch',touch)
 let game,playing=false,started=false,loading=false,panel='',lastVolume=83,prev=0,frames=0,frameTimer=0
 let tipTimer=0,toastTimer=0,pointerFallback=false,locked=false
 let mouseX=0,mouseY=0,lastCharge=0,newLock=true
-const icons=['#57eeff','#ffbf1d','#db9cff','#c2ff42','#ff895f','#63ffd6']
+const icons=['#57eeff','#ffbf1d','#db9cff','#c2ff42','#ff895f','#63ffd6','#ffce46']
 const arsenal=[...document.querySelectorAll('[data-tool]')]
 const text=(el,str)=>{if(el.textContent!==String(str))el.textContent=str}
 const percent=n=>Math.floor(100*n)+'%'
@@ -61,7 +66,7 @@ $('fullscreen').onclick=async()=>{
 }
 document.onfullscreenchange=()=>icon('fullscreen',document.fullscreenElement?'shrink':'full',document.fullscreenElement?'Exit fullscreen':'Fullscreen')
 $('creditsMenu').textContent=credits.replace(/^# .*\n+/,'').replace(/\*\*|`/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/^## (.+)$/gm,(_,s)=>s.toUpperCase())
-let direct=false
+let direct=false,viaMap=false
 function refreshArsenal(){
   arsenal.forEach((b,i)=>b.hidden=!career.hasTool(i))
   text($('wallet'),cash(career.wallet))
@@ -102,19 +107,44 @@ function shop(){
   }
 }
 function overlay(name){
-  if(!playing)return
+  if(!playing||game.orbital.shot||game.transition)return
   pause();direct=true;show(name)
 }
 $('shop').onclick=()=>overlay('shop')
 $('map').onclick=()=>overlay('map')
 $('homeShop').onclick=$('openShop').onclick=()=>show('shop')
 $('openMap').onclick=()=>show('map')
-const menus={shop:'Upgrade shop',map:'City map',pause:'Paused',controls:'Controls',settings:'Settings',credits:'Sound credits'}
+$('version').onclick=$('pauseLog').onclick=()=>show('log')
+$('homeWorld').onclick=$('pauseWorld').onclick=()=>show('worlds')
+function go(place){
+  if(started){
+    game.jump(place)
+    resume()
+  }else{
+    selected=place;textHome()
+    dlg.close()
+    start()
+  }
+}
+const menus={log:'Changelog',worlds:'Worlds',shop:'Upgrade shop',map:'City map',pause:'Paused',controls:'Controls',settings:'Settings',credits:'Sound credits'}
 function show(next){
   for(const name in menus)$(name+'Menu').hidden=next!==name
+  viaMap=panel==='map'&&next==='worlds'&&started&&dlg.open
   panel=next;dlg.dataset.panel=next
+  if(next==='worlds')showWorlds(selected,go)
+  if(next==='pause'){
+    for(const id of ['time','pauseWorld','openMap','openShop'])$(id).disabled=!!game.orbital.shot||!!game.transition
+  }
   if(next==='shop')shop()
-  if(next==='map')showMap($('mapMenu'),game,id=>{game.travel(id);resume()})
+  if(next==='map'){
+    showMap($('mapMenu'),game,id=>{game.travel(id);resume()})
+    const link=document.createElement('button')
+    link.id='chartWorld'
+    link.innerHTML='<svg><use href="#planet"/></svg><span></span><b>Worlds ›</b>'
+    link.querySelector('span').textContent=selected.name+'  /  '+selected.x+', '+selected.z
+    link.onclick=()=>show('worlds')
+    $('mapMenu').append(link)
+  }
   text($('heading'),menus[next])
   text($('slowState'),game?.slow?'On':'Off')
   if(!dlg.open)dlg.showModal()
@@ -123,7 +153,8 @@ function show(next){
   else $('close').focus()
 }
 function close(){
-  if(panel==='credits')show('settings')
+  if(viaMap)show('map')
+  else if(panel==='credits')show('settings')
   else if(panel==='pause'||direct&&started)resume()
   else if(started)show('pause')
   else dlg.close()
@@ -140,6 +171,16 @@ dlg.addEventListener('click',e=>{
 })
 const ui={
   touch,
+  location(place){
+    selected=place;textHome()
+    text($('cityTotal'),'/ '+lots.length)
+    const url=place.code||location.search?shareURL(place):'/'
+    try{history.replaceState(null,'',url)}catch{}
+  },
+  transit(dest){
+    $('transit').hidden=!dest
+    if(dest)$('transit').querySelector('strong').textContent=dest.name
+  },
   peck(){
     if(!game.pecked){
       game.pecked=true
@@ -158,20 +199,21 @@ const ui={
     if(msg)$('toast').animate([{scale:1.28,opacity:.2},{scale:1,opacity:1}],{duration:195})
   },
   tick(g,dt,cool){
+    eventHUD(g)
     if((tipTimer-=Math.min(.08,dt))<=0)text($('tips'),'')
     if((toastTimer-=Math.min(.08,dt))<=0)text($('toast'),'')
     text($('wallet'),cash(career.wallet))
-    if(g.career.wallet>=650&&!g.career.level.saw&&!this.suggested&&tipTimer<=0){
+    if(!g.orbital.busy&&!g.orbital.aiming&&g.career.wallet>=650&&!g.career.level.saw&&!this.suggested&&tipTimer<=0){
       this.tip(touch?'Tap your cash to unlock the buzzsaw':'Buzzsaw available    •    B opens the shop',3.4)
       this.suggested=true
     }
-    text($('state'),[g.thrust?'Jetpack':g.flying?'Flight':'',g.slow?'Slow-mo':''].filter(Boolean).join('  /  '))
+    text($('state'),g.orbital.incoming||g.orbital.active?'':[g.thrust?'Jetpack':g.flying?'Flight':'',g.slow?'Slow-mo':''].filter(Boolean).join('  /  '))
     text($('count'),g.city.down)
     text($('score'),g.scored.toLocaleString('en-US'))
     text($('mult').firstElementChild,g.combo>0?'+'+cash(g.combo):'')
     const ability=$('special')
     ability.disabled=g.charge<2500
-    if(g.charge>=2500&&lastCharge<2500&&!g.ended)this.tip(touch?'Tap Mayhem to unleash it':'Mayhem ready    •    Press X',3.3)
+    if(g.charge>=2500&&lastCharge<2500&&!g.ended&&!g.orbital.busy&&!g.orbital.aiming)this.tip(touch?'Tap Mayhem to unleash it':'Mayhem ready    •    Press X',3.3)
     lastCharge=g.charge
     const width=percent(g.charge/2500)
     ability.firstElementChild.style.width=width
@@ -221,14 +263,14 @@ function start(){
   if(loading||playing)return
   sound.unlock()
   pointerFallback=false
-  if(game){game.reset();ui.toast('');launch();return}
+  if(game){game.begin(selected);ui.transit(null);ui.toast('');launch();return}
   loading=true
-  $('status').textContent='Building the city…'
+  $('status').textContent='Building '+selected.name+'…'
   $('start').disabled=true
   if(!touch)lock()
   import('./world.js').then(async ({Game,physicsReady})=>{
     await physicsReady
-    game=new Game(world,sound,prefs,ui,career)
+    game=new Game(world,sound,prefs,ui,career,selected)
     loading=false
     launch()
     requestAnimationFrame(loop)
@@ -279,6 +321,7 @@ $('quit').onclick=()=>{
 $('rebuild').onclick=()=>{game.reset();resume()}
 $('time').onclick=()=>{game.slow=!game.slow;text($('slowState'),game.slow?'On':'Off')}
 $('fly').onclick=()=>game.toggleFly()
+$('orbital').onclick=()=>game.orbital.toggle()
 $('special').onclick=()=>game.mayhem()
 arsenal.forEach((b,i)=>b.onclick=()=>game.select(i))
 window.addEventListener('blur',pause)
@@ -297,7 +340,7 @@ window.addEventListener('keydown',e=>{
   const code=e.code
   if(code==='Escape'||code==='KeyP'){e.preventDefault();pause();return}
   if(['Space','ArrowLeft','ArrowUp','ArrowDown','ArrowRight','Tab'].includes(code))e.preventDefault()
-  if(e.repeat)return
+  if(e.repeat||game.orbital.shot||game.transition)return
   game.input.keys.add(code)
   if(/^Digit[123456]$/.test(code)){
     const tool=Number(code.at(-1))-1
@@ -305,6 +348,8 @@ window.addEventListener('keydown',e=>{
     else overlay('shop')
   }
   if(code==='KeyB')overlay('shop')
+  if(code==='KeyQ')game.orbital.toggle()
+  if(code==='KeyN')overlay('worlds')
   if(code==='Tab')overlay('map')
   if(code==='KeyF')game.toggleFly()
   if(code==='KeyT')game.slow=!game.slow
@@ -334,18 +379,18 @@ document.addEventListener('mousemove',e=>{
 })
 // Mouse events fire for each button even when the other is already down.
 world.addEventListener('mousedown',e=>{
-  if(!playing||e.sourceCapabilities?.firesTouchEvents)return
+  if(!playing||game.orbital.shot||game.transition||e.sourceCapabilities?.firesTouchEvents)return
   if(e.button===0)game.input.tap=game.input.fire=true
   if(e.button===2)game.input.zoom=true
 })
 window.addEventListener('mouseup',e=>{
-  if(!playing||e.sourceCapabilities?.firesTouchEvents)return
+  if(!playing||game.orbital.shot||game.transition||e.sourceCapabilities?.firesTouchEvents)return
   if(e.button===0)game.input.fire=false
   if(e.button===2)game.input.zoom=false
 })
 const fingers=new Map()
 function input(e){
-  if(!playing)return
+  if(!playing||game.orbital.shot||game.transition)return
   const {clientX:x,clientY:y,pointerId:id}=e
   const target=e.currentTarget
   const mode=target.id

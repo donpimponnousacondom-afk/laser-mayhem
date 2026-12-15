@@ -1,9 +1,9 @@
 import * as T from 'three'
-import {makeIsland} from './island.js'
-import {City} from './blocks.js'
+import {mount,stash,restore,groundScar} from './islands.js'
+import {address,neighbor,IslandHistory} from './seeds.js'
+import {Orbital} from './orbital.js'
 export {physicsReady} from './blocks.js'
 import {HALF,districts} from './layout.js'
-import {Birds} from './birds.js'
 import {Ordnance} from './ordnance.js'
 import {Effects} from './effects.js'
 import {Rig} from './rig.js'
@@ -40,7 +40,7 @@ function skyDeck(scene) {
 }
 
 export class Game {
-  constructor(canvas,sound,prefs,ui,career){
+  constructor(canvas,sound,prefs,ui,career,place=address()){
     this.career=career
     this.sound=sound;this.ui=ui;this.prefs=prefs
     this.renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
@@ -52,7 +52,8 @@ export class Game {
     this.camera.rotation.order='YXZ'
     this.scene.fog=new T.Fog(0xbfe9ff,105,325)
     this.scene.background=new T.Color(0xbfe9ff)
-    this.scene.add(new T.HemisphereLight(0xfffcfa,0xede0ec,1.77))
+    this.hemi=new T.HemisphereLight(0xfffcfa,0xede0ec,1.77)
+    this.scene.add(this.hemi)
     const sun=new T.DirectionalLight(0xfff1de,2.25)
     sun.position.set(-70,105,55).multiplyScalar(1.7)
     sun.castShadow=true
@@ -60,12 +61,10 @@ export class Game {
     sun.shadow.mapSize.set(2048,2048)
     sun.shadow.bias=-.0002;sun.shadow.normalBias=.07
     this.scene.add(sun,sun.target);this.sun=sun
-    this.island=makeIsland(this.scene)
-    this.city=new City(this.scene,this.island,(...args)=>this.report(...args),prefs.quality==='low')
+    this.history=new IslandHistory()
+    this.orbital=new Orbital(this)
+    mount(this,place)
     this.ord=new Ordnance(this.scene)
-    this.birds=new Birds(this.scene,this.city,sound,ui)
-    this.city.birds=this.birds
-    this.city.onBlast=(...a)=>this.birds.blast(...a)
     this.rig=new Rig()
     this.fx=new Effects(this.scene)
     skyDeck(this.scene)
@@ -78,7 +77,61 @@ export class Game {
     this.resize()
     this.reset(true)
   }
+  markGround(p){
+    this.scars.add(groundScar(p))
+    if(this.scars.children.length>24)this.scars.remove(this.scars.children[0])
+  }
+  begin(place){
+    this.history=new IslandHistory()
+    this.orbital.waves=0
+    if(this.place.key!==place.key)mount(this,place)
+    this.reset()
+  }
+  jump(place,dx=0,dz=0){
+    if(this.transition||this.orbital.shot||this.place.key===place.key)return
+    this.transition={place,dx,dz,age:0}
+    this.ui.transit(place)
+    if(dx||dz){
+      // Key releases during the crossing still count. Never carry fire across.
+      this.city.release()
+      this.input.tap=this.input.fire=false
+    }else this.clearInputs()
+    this.sound.laser(false);this.sound.jet(false)
+  }
+  changeIsland(){
+    const {place,dx,dz}=this.transition
+    const {yaw,pitch,flying,tool,charge,slow}=this
+    const old=this.pos.clone()
+    old.x=max(-295,min(295,old.x));old.z=max(-295,min(295,old.z))
+    const {x,z,jump,keys}=this.input, held=[...keys]
+    const {rest,delay,active,incoming}=this.orbital
+    stash(this)
+    mount(this,place)
+    this.fx.reset();this.ord.reset()
+    this.reset(true)
+    this.orbital.rest=rest
+    this.orbital.delay=active||incoming?8:delay
+    restore(this)
+    Object.assign(this,{tool,charge,slow})
+    this.ui.select(tool)
+    if(dx||dz){
+      Object.assign(this.input,{x,z,jump})
+      for(const key of held)keys.add(key)
+      this.pos.set(dx?-dx*291:old.x,old.y,dz?-dz*291:old.z)
+      this.yaw=yaw;this.pitch=pitch;this.flying=flying;this.ground=false
+      if(this.blocked(this.pos.x,this.pos.y,this.pos.z)){
+        this.pos.set(-dx*290,Math.max(1,old.y),-dz*290)
+      }
+    }
+    this.city.view(this.pos,true)
+    this.ui.transit(null)
+    this.ui.toast(place.name,2.4)
+    this.ui.tip('Island  '+place.x+'  /  '+place.z,2.4)
+  }
   reset(first=false){
+    this.transition=null;this.insideChunk=false;this.ui.transit(null)
+    this.orbital.reset()
+    this.scars.clear()
     if(!first){this.city.reset();this.fx.reset();this.sound.laser(false);this.sound.jet(false);this.ord.reset();this.birds.reset()}
     this.birds.enable(this.prefs.birds)
     Object.assign(this,{yaw:-Math.atan2(10,51),pitch:.083,tool:0,well:null,
@@ -127,7 +180,7 @@ export class Game {
     }
     if(type==='tower'){
       this.reward(0,250)
-      this.ui.toast(param+' down!   +$250')
+      if(!this.orbital.shot)this.ui.toast(param+' down!   +$250')
     }
     if(type==='damage'){
       if(param>0)this.sound.event('glass',at,min(1,Math.sqrt(param)/5))
@@ -141,11 +194,14 @@ export class Game {
     }
   }
   aim(dx,dy,touch=false){
+    if(this.orbital.shot||this.transition)return
     const s=(touch?2.45/min(innerWidth,innerHeight):.0021)*this.prefs.sensitivity*.01*(1-.5*this.zoom)
     this.yaw-=dx*s
     this.pitch=clamp(this.pitch-dy*s*(this.prefs.invert?-1:1),-1.54,1.54)
   }
   select(i){
+    if(this.orbital.shot||this.transition)return
+    this.orbital.cancel()
     if(i===this.tool||!this.career.hasTool(i))return
     this.city.release()
     this.tool=i;this.kick=.15;this.beamTime=0;this.bore=null;this.laserClock=0
@@ -153,6 +209,8 @@ export class Game {
     this.sound.event('switch')
   }
   travel(id){
+    if(this.orbital.shot||this.transition)return
+    this.orbital.cancel()
     const d=districts[id]
     this.clearInputs()
     this.vel.set(0,0,0);this.kickback.set(0,0,0)
@@ -168,6 +226,7 @@ export class Game {
     this.ui.toast(d.name)
   }
   toggleFly(){
+    if(this.orbital.shot||this.transition)return
     this.flying=!this.flying;this.vel.y=0
     if(this.flying){
       this.ground=false
@@ -290,7 +349,7 @@ export class Game {
     }
   }
   mayhem(){
-    if(this.charge<2500)return
+    if(this.charge<2500||this.orbital.shot||this.orbital.aiming||this.transition)return
     this.charge=0
     this.ui.tip('')
     const origin=this.camera.position
@@ -397,6 +456,9 @@ export class Game {
       }
     }
     if(!laser)this.sound.laser(false)
+  }
+  advanceProjectiles(dt){
+    const {city,fx}=this
     for(let j=this.projectiles.length-1;j>=0;j--){
       const b=this.projectiles[j]
       b.life+=dt
@@ -469,22 +531,42 @@ export class Game {
     }
   }
   frame(elapsed){
-    const dt=min(.08,elapsed)*(this.slow ? .24 : 1)
+    if(this.transition){
+      if((this.transition.age+=min(.08,elapsed))<.12)return
+      this.changeIsland()
+    }
+    const a=this.orbital
+    const dt=min(.08,elapsed)*(this.slow&&!a.shot ? .24 : 1)
     this.time+=dt
-    this.move(min(.08,elapsed)*(this.slow ? .6 : 1))
+    if(!a.shot){
+      this.move(min(.08,elapsed)*(this.slow ? .6 : 1))
+      const {x,z}=this.pos
+      if(max(abs(x),abs(z))>=HALF-.55){
+        const dx=abs(x)>=abs(z)?Math.sign(x):0,dz=dx?0:Math.sign(z)
+        this.jump(neighbor(this.place,dx,dz),dx,dz)
+        return
+      }
+    }else this.thrust=false
     this.view(dt)
-    this.sound.update(dt,this.camera.position,this.forward,this.slow)
+    this.sound.update(dt,this.camera.position,this.forward,this.slow&&!a.shot)
     this.ord.begin(this.time)
     this.sound.jet(!!this.thrust)
     if(this.thrust)this.ord.jet(this.camera.position,this.forward,this.time)
-    this.attack(dt)
+    if(!a.shot){
+      if(a.aiming)a.targetMode(dt)
+      else this.attack(dt)
+    }
+    this.advanceProjectiles(dt)
+    a.update(a.shot?min(.25,elapsed):dt)
     this.ord.end()
     const substeps=Math.ceil(dt/.025)||1
     for(let i=0;i<substeps;i++)this.city.step(dt/substeps,this.well?.p)
     this.fx.update(dt,this.time,this.camera)
-    this.city.view(this.camera.position)
-    this.birds.update(dt,this.time,this.camera,this.travelSpeed)
+    this.city.view(a.shot?a.target:this.camera.position)
+    this.birds.group.visible=this.prefs.birds&&!a.cinematic
+    if(!a.shot)this.birds.update(dt,this.time,this.camera,this.travelSpeed)
     this.island.update(dt,this.time,this.camera)
+    a.light(dt)
     const {sun,pos}=this
     if(Math.hypot(sun.target.position.x-pos.x,sun.target.position.z-pos.z)>20){
       sun.target.position.set(Math.round(pos.x/20)*20,0,Math.round(pos.z/20)*20)
@@ -494,6 +576,7 @@ export class Game {
     const diff=this.city.broken-this.scored
     if(diff>0){
       this.reward(diff)
+      a.signal(diff)
       this.scored+=diff
       this.charge=min(2500,this.charge+diff)
       if(!this.ended&&this.city.down===this.city.towers.length){
@@ -514,7 +597,6 @@ export class Game {
     const r=this.renderer
     r.clear()
     r.render(this.scene,this.camera)
-    r.clearDepth()
-    r.render(this.rig.scene,this.rig.camera)
+    if(!a.shot){r.clearDepth();r.render(this.rig.scene,this.rig.camera)}
   }
 }

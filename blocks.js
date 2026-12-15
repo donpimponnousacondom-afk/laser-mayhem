@@ -104,9 +104,9 @@ function renderCells(b,full) {
     mesh.material=full?surface:lodMaterial
   }else mesh.geometry=new T.BufferGeometry()
 }
-function tower(id,scene){
+function tower(id,scene,seed){
   let a=new Uint32Array(N),cells=[],rows=new Uint16Array(H)
-  const name=construct(id,(x,y,z,c,g=false)=>{a[key(x,y,z)]=(c&0xffffff)|(g?glass:0)})
+  const name=construct(id,(x,y,z,c,g=false)=>{a[key(x,y,z)]=(c&0xffffff)|(g?glass:0)},seed)
   for(let i=0;i<N;i++)if(a[i]){cells.push(i);rows[Y(i)]++}
   const lot=lots[id],mesh=new T.Mesh(new T.BufferGeometry(),surface)
   mesh.castShadow=mesh.receiveShadow=true
@@ -167,7 +167,7 @@ class Rubble {
     this.mesh.setColorAt(j,rgb.setHex(c&0xffffff))
     this.mesh.instanceColor.needsUpdate=true
   }
-  scatter(center,c,blast,r,force,initial=null,split=false){
+  scatter(center,c,blast,r,force,initial=null,split=false,kinetic=false){
     const dx=center.x-blast.x,dy=center.y-blast.y,dz=center.z-blast.z
     const l=sqrt(dx*dx+dy*dy+dz*dz+.01)
     const push=force*(1.15-.59*min(l/r,1))*(.62+random()*.72),f=push/l
@@ -176,7 +176,8 @@ class Rubble {
       const s=(n>1?.15+random()*.35:.65+random()*.33)
       this.spawn(center.x,center.y,center.z,c,
         dx*f+(random()-.5)*abs(push)*1.3+(initial?.x||0),
-        dy*f+abs(push)*(.18+random()*.58)+(initial?.y||0),
+        // The descending strike drives high floors down while the rim kicks up.
+        (kinetic?2+random()*11-.48*max(0,dy):dy*f+abs(push)*(.18+random()*.58))+(initial?.y||0),
         dz*f+(random()-.5)*abs(push)*1.3+(initial?.z||0),s,c&glass?s*.4:s,s)
     }
   }
@@ -289,8 +290,7 @@ class Rubble {
 
 
 
-const grid=new Int16Array(256).fill(-1)
-lots.forEach(([x,z],i)=>{grid[(x+270)/36+16*(z+270)/36]=i})
+
 const unit=vec(1,1,1), temporary=new Uint32Array(N)
 function coords(cells) {
   const arr=new Int32Array(cells.length*3)
@@ -319,11 +319,14 @@ function atCell(b,world){
   return b.a[key(round(p.x),floor(p.y),round(p.z))]
 }
 export class City {
-  constructor(scene,island,report=()=>{},compact=false){
+  constructor(scene,island,report=()=>{},compact=false,seed=0){
+    this.seed=seed
+    this.grid=new Int16Array(256).fill(-1)
+    lots.forEach(([x,z],i)=>{this.grid[(x+270)/36+16*(z+270)/36]=i})
     this.compact=compact
     this.scene=scene;this.island=island;this.report=report
     this.rubble=new Rubble(scene)
-    this.towers=lots.map((_,i)=>tower(i,scene))
+    this.towers=lots.map((_,i)=>tower(i,scene,seed))
     this.total=this.towers.reduce((n,b)=>n+b.total,0)
     this.chunks=[]
     this.broken=0;this.down=0;this.changed=true
@@ -382,12 +385,12 @@ export class City {
         if(!force&&full&&budget--<=0){this.focus.y=-1e4;continue}
         renderCells(b,full);this.changed=true
       }
-      b.mesh.visible=d<338**2
+      b.mesh.visible=this.orbit||d<338**2
     }
   }
   solid(x,y,z){
     if(abs(x)>=288||abs(z)>=288||y<0||y>=H)return 0
-    const id=grid[floor((x+288)/36)+16*floor((z+288)/36)]
+    const id=this.grid[floor((x+288)/36)+16*floor((z+288)/36)]
     if(id<0)return 0
     const b=this.towers[id],dx=round(x-b.lot[0]),dz=round(z-b.lot[1])
     return abs(dx)<=10&&abs(dz)<=10?b.a[key(dx,floor(y),dz)]:0
@@ -419,40 +422,49 @@ export class City {
       const h=this.birds.trace(o,d,t)
       if(h<t){this.target=null;t=h}
     }
+    if(this.invasion){
+      const h=this.invasion.trace(o,d,t)
+      if(h<t){this.target=null;t=h}
+    }
     return t
   }
   // One common carving path for fixed and rotated grids. The saw cuts a thin plane.
   blast(center,r,force,kind='blast',axis=null,except=null){
     let n=0,glazed=0
+    const vertical=kind==='kinetic'?r*2:r
     const props=this.island.damage(center.x,center.y,center.z,r)
     if(kind!=='laser'&&kind!=='saw')this.rubble.impulse(center,r*1.6,force*1.25)
     for(let b of props){
       const count=min(14,Math.ceil(b.w*b.h*b.d*3))
       for(let j=0;j<count;j++){
-        this.rubble.scatter(p.set(b.x+(random()-.5)*b.w,b.y+(random()-.5)*b.h,b.z+(random()-.5)*b.d),b.color,center,r,force)
+        this.rubble.scatter(p.set(b.x+(random()-.5)*b.w,b.y+(random()-.5)*b.h,b.z+(random()-.5)*b.d),b.color,center,r,force,null,false,kind==='kinetic')
       }
     }
     for(let b of this.towers.concat(this.chunks)){
       if(!b.cells.length||b===except)continue
       if(!b.com && (abs(center.x-b.lot[0])>r+11||abs(center.z-b.lot[1])>r+11))continue
-      if(b.com&&b.box.distanceToPoint(center)>r+1)continue
+      if(b.com&&b.box.distanceToPoint(center)>vertical+1)continue
       const m=b.mesh.matrixWorld,a=b.a
       inv.copy(m).invert()
       const target=center.clone().applyMatrix4(inv)
-      if(b.bounds.distanceToPoint(target)>r+1)continue
+      if(b.bounds.distanceToPoint(target)>vertical+1)continue
       let touched=false
-      const x0=max(-10,round(target.x-r-.5)),x1=min(10,round(target.x+r+.5)),z0=max(-10,round(target.z-r-.5)),z1=min(10,round(target.z+r+.5))
-      const y0=max(0,floor(target.y-r-.5)),y1=min(H-1,floor(target.y+r+.5))
+      const x0=max(-10,round(target.x-vertical-.5)),x1=min(10,round(target.x+vertical+.5)),z0=max(-10,round(target.z-vertical-.5)),z1=min(10,round(target.z+vertical+.5))
+      const y0=max(0,floor(target.y-vertical-.5)),y1=min(H-1,floor(target.y+vertical+.5))
       const normal=axis?.clone().transformDirection(inv)
       for(let y=y0;y<=y1;y++)for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){
         const i=key(x,y,z),c=a[i]
         if(!c)continue
-        const l2=p.set(x,y+.5,z).distanceToSquared(target)
+        let l2=p.set(x,y+.5,z).distanceToSquared(target)
+        if(kind==='kinetic'){
+          const dy=b.com?q.copy(p).applyMatrix4(m).y-center.y:p.y-target.y
+          l2-=.75*dy*dy
+        }
         if(normal&&abs(normal.dot(p)-normal.dot(target))>.64)continue
         if(l2>r*r*(normal?1:.93+random()*.16))continue
         a[i]=0;n++;if(c&glass)glazed++
         touched=true
-        this.rubble.scatter(p.applyMatrix4(m),c,center,r,force,b.vel,random()<(kind==='laser'?.33:.11))
+        this.rubble.scatter(p.applyMatrix4(m),c,center,r,force,b.vel,random()<(kind==='laser'?.33:.11),kind==='kinetic')
       }
       if(touched){
         b.dirty=true;b.hit=target;b.changed=true
@@ -631,7 +643,7 @@ export class City {
       const box=b.box
       for(let x=max(0,floor((box.min.x+284)/36));x<=min(15,floor((box.max.x+292)/36));x++)
         for(let z=max(0,floor((box.min.z+284)/36));z<=min(15,floor((box.max.z+292)/36));z++){
-          const base=this.towers[grid[x+16*z]]
+          const base=this.towers[this.grid[x+16*z]]
           if(base&&!base.body&&base.cells.length)this.attach(base,false)
         }
       b.vel.copy(b.body.linvel())
@@ -688,6 +700,41 @@ export class City {
       if(this.chunks.length)this.physics(1/60,well)
     }
   }
+  // Save only damaged lots. Original voxel colors are reproduced from the
+  // seed, so even detached bodies only need indices and rigid transforms.
+  snapshot(){
+    return {
+      broken:this.broken,down:this.down,
+      lots:this.towers.filter(b=>b.changed).map(b=>[b.id,b.down,Uint16Array.from(b.cells.filter(i=>b.a[i]))]),
+      bodies:this.chunks.map(b=>({
+        owner:b.owner,fractures:b.fractures,cells:Uint16Array.from(b.cells.filter(i=>b.a[i])),
+        pos:b.mesh.position.toArray(),rot:b.mesh.quaternion.toArray(),
+        v:b.body.linvel(),w:b.body.angvel(),sleep:b.body.isSleeping()
+      }))
+    }
+  }
+  restore(data){
+    this.broken=data.broken;this.down=data.down
+    for(const body of data.bodies){
+      const source=this.towers[body.owner]
+      const b=this.releasePiece(source,Array.from(body.cells),body.v,body.w,body.fractures)
+      if(!b)continue
+      b.body.setTranslation(b.mesh.position.fromArray(body.pos),true)
+      b.body.setRotation(b.mesh.quaternion.fromArray(body.rot),true)
+      if(body.sleep)b.body.sleep()
+      this.sync(b)
+    }
+    for(const [id,down,indices] of data.lots){
+      const b=this.towers[id],old=b.a
+      b.down=down;b.changed=b.dirty=true;b.cells=Array.from(indices)
+      b.a=new Uint32Array(N)
+      for(const i of indices)b.a[i]=old[i]
+      b.bounds=localBounds(b.cells)
+      renderCells(b,b.full)
+      b.dirty=false
+    }
+    this.changed=true
+  }
   reset(){
     this.release()
     for(const b of this.chunks.slice())this.removeChunk(b)
@@ -696,7 +743,7 @@ export class City {
       if(b.body){this.world.removeRigidBody(b.body);b.body=null}
       if(b.changed||b.dirty){
         this.scene.remove(b.mesh);b.mesh.geometry.dispose()
-        this.towers[i]=tower(i,this.scene)
+        this.towers[i]=tower(i,this.scene,this.seed)
       }
     }
     this.broken=0;this.down=0;this.acc=0

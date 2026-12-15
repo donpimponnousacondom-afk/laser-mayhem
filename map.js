@@ -15,7 +15,9 @@ const arrow='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12H20M13 5L
 
 // Project the real street grid, north up. Lots and parks both contribute to
 // district bounds so a row of parks never shifts a border or a label.
-const regions=districts.map(()=>({left:Infinity,right:-Infinity,top:Infinity,bottom:-Infinity,points:[]}))
+let regions
+function chart(){
+regions=districts.map(()=>({left:Infinity,right:-Infinity,top:Infinity,bottom:-Infinity,points:[]}))
 const lotIndex=new Map(lots.map(([x,z],i)=>[x+z*1024,i]))
 for(let z=-270;z<=270;z+=36)for(let x=-270;x<=270;x+=36){
   const area=regions[districtAt(x,z)]
@@ -26,6 +28,7 @@ for(let z=-270;z<=270;z+=36)for(let x=-270;x<=270;x+=36){
   area.points.push([x,z,lotIndex.get(x+z*1024)])
 }
 
+}
 function districtPlan(d,id,game){
   const {left,right,top,bottom,points}=regions[id]
   const width=right-left,height=bottom-top
@@ -62,6 +65,7 @@ function districtPlan(d,id,game){
 }
 
 export function showMap(el,game,travel) {
+  chart()
   const regions=districts.map((d,i)=>districtPlan(d,i,game))
   const limit=HALF+16
   const current=districts[districtAt(game.pos.x,game.pos.z)]

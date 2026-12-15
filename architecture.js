@@ -24,9 +24,9 @@ const pearl=0xfff8ec, ivory=0xffe6c6, bone=0xe6d7c4, concrete=0xb3b4be, iron=0x3
 const honey=0xf5ab33, red=0xff4539, porcelain=0xf8fbff, cyan=0x65eaff;
 const offsetColor=(c,n)=>c + n*0x010101;
 
-export function construct(id,put) {
-  if(id>=15)return districtBuilding(id,put);
-  const [name,style,accent,glass,wings]=plans[id];
+function original(id,put,palette=null,key=0) {
+  const [name,style,baseAccent,baseGlass,wings]=plans[id];
+  const accent=palette?.accent??baseAccent,glass=palette?.glass??baseGlass;
   const frame=style==='onyx'?iron:style==='crown'?ivory:pearl;
   let y=0, floor=0;
   const block=(x,y,z,rx,h,rz,color,isGlass=false)=>{
@@ -49,7 +49,9 @@ export function construct(id,put) {
   };
   const crown=style==='crown';
   for(const [rx,rz,count,cut,cx=0,cz=0] of wings) {
-    for(let s=0;s<count;s++,floor++) {
+    const adjustable=palette && wings.length>1 && y>0 && count>3;
+    const stories=adjustable ? count+((key>>>16)%(id===9?2:5))-1 : count;
+    for(let s=0;s<stories;s++,floor++) {
       const lobby=floor===0;
       const pitch=lobby?5:4;
       const cap=y+pitch-1;
@@ -107,17 +109,17 @@ export function construct(id,put) {
             case 'crown':
               if(pier) {
                 col=bone; pane=false;
-                lip=(s===count-1 && h===2) || (s===0 && h===0)?accent:pearl;
+                lip=(s===stories-1 && h===2) || (s===0 && h===0)?accent:pearl;
                 if(corner && !nx && !nz && id===0) col=0xd6ac75;
               } else if(slab) {
                 col=0x204877;
-                if(s===count-1 || floor===1) {col=ivory;lip=pearl;}
+                if(s===stories-1 || floor===1) {col=ivory;lip=pearl;}
               } else if(h===0) col=offsetColor(panes,-6);
               break;
             case 'needle':
               if(corner || u===0) {
                 col=frame; pane=false; lip=porcelain;
-              } else if(slab) col=(s===count-1)?accent:0x225982;
+              } else if(slab) col=(s===stories-1)?accent:0x225982;
               else if(h===0) col=offsetColor(panes,-7);
               if(floor===2 || floor===8) {if(slab) lip=pearl;}
               break;
@@ -315,40 +317,128 @@ const districtColors = [
   [0xb44e3d,0x008479,0x885749,0x386279,0xb46938,0x975434],
   [0x2beaff,0x85e9ff,0xff8041,0x9878ff,0x26ebc6,0x5ca7f5]
 ];
-const neighbors = districts.map(()=>[]);
-for(let id=15;id<lots.length;id++) neighbors[districtAt(...lots[id])].push(id);
 // Use a stable shuffle so the rarest landmarks aren't all on an outside edge.
 const hash=i=>Math.imul(i^(i>>>16),0x6a09e667)>>>0;
 const blockNames=['Pearl','Cedar','Vale','Aurora','Sky','Port','Grand','Royal',
   'Echo','Blue','Opal','Atlas','Starlight','Nova','Pine','Summit'];
-const assignments=new Array(lots.length);
-const counts=new Map();
-neighbors.forEach((ids,district)=>{
-  const choices=districts[district];
-  const stop=destinations[district];
-  ids.sort((a,b)=>hash(a)-hash(b)).forEach((id,i)=>{
-    const landmark=lots[id][0]===stop.x+18 && lots[id][1]===stop.z-18;
-    const kind=landmark ? ['arc','lodge','works','lighthouse','clock','rocket'][district]
-      : choices[i%choices.length];
-    const label=counts.get(kind)??(hash(kind.charCodeAt(0)+kind.length)%blockNames.length);
-    counts.set(kind,label+1);
-    assignments[id]={kind,district,prefix:blockNames[label%blockNames.length]};
+// Plan a single island at a time. The layout module can replace or mutate its
+// exported lots. Comparing the complete coordinate list also catches changes to
+// other lots that affect district ordinals or a reserved landmark.
+let currentPlan;
+function planFor(seed){
+  if(currentPlan && currentPlan.seed===seed && currentPlan.coords.length===lots.length &&
+    lots.every(([x,z],i)=>x===currentPlan.coords[i][0] && z===currentPlan.coords[i][1]))
+    return currentPlan.jobs;
+  const jobs=new Array(lots.length);
+  const counts=new Map();
+  const neighbors=districts.map(()=>[]);
+  for(let id=seed?0:15;id<lots.length;id++) neighbors[districtAt(...lots[id])].push(id);
+  const at=i=>seed ? mix(seed^coordKey(...lots[i])) : hash(i);
+  neighbors.forEach((ids,district)=>{
+    const stop=destinations[district];
+    const choices=districts[district];
+    const theme=mix(seed^Math.imul(district+9,0xdeadbeef));
+    const offset=seed?theme%choices.length:0;
+    ids.sort((a,b)=>at(a)-at(b));
+    let reserve=0;
+    ids.forEach((id,i)=>{
+      const [x,z]=lots[id];
+      const landing=x===stop.x+18 && z===stop.z-18;
+      const rng=at(id);
+      let kind=choices[(i+offset)%choices.length],classic=-1;
+      if(!seed){
+        if(landing) kind=['arc','lodge','works','lighthouse','clock','rocket'][district];
+      }else if(!id||landing){
+        const list=showpieces[district];
+        kind=list[theme%list.length];
+      }else if(reserve<specials[district].length && (district!==0||id>=15)){
+        kind=specials[district][reserve++];
+      }else if(district===0 && (rng>>>6)%3===0) {
+        classic=(rng>>>16)%plans.length;
+        kind='classic'+classic;
+      }
+      const ordinal=counts.get(kind)??0;
+      const start=seed ? mix(seed^hash(kind.charCodeAt(0)+kind.length))
+        : hash(kind.charCodeAt(0)+kind.length);
+      const prefix=blockNames[(start+ordinal)%blockNames.length]+
+        (ordinal>=blockNames.length?'-'+(1+Math.floor(ordinal/blockNames.length)):'');
+      counts.set(kind,ordinal+1);
+      jobs[id]={kind,district,prefix,classic,landing:landing||!id,theme,
+        key:seed?mix(rng^0x299f31d0):hash(id+507)};
+    });
   });
-});
+  currentPlan={seed,jobs,coords:lots.map(([x,z])=>[x,z])};
+  return jobs;
+}
+
+// Integer avalanche keeps adjacent seeds and neighboring grid squares independent.
+function mix(v){
+  v=Math.imul(v^(v>>>16),0x7feb352d);
+  v=Math.imul(v^(v>>>15),0x846ca68b);
+  return (v^(v>>>16))>>>0;
+}
+const coordKey=(x,z)=>Math.imul(x,0x1f123bb5)^Math.imul(z,0x05491333);
+const showpieces=[
+  ['titan','ufo','ducky','burger','twin','arc','titan','ducky','ribbon','gate'],
+  ['lookout','dome','lodge','gate','chalet','lodge','ducky'],
+  ['titan','works','silos','tank','gantry','refinery'],
+  ['ducky','lighthouse','burger','scoop','hotel','ducky'],
+  ['keep','clock','gallery','mill','clock','gate'],
+  ['ufo','rocket','control','gate','uplink','titan']
+];
+// The shuffled lots guarantee all five novelties even if no travel stop drew one.
+const specials=[[],['gate'],['titan'],['ducky','burger'],[],['ufo']];
+const seededNames=['Sunspire','Vista','Tropic','Lagoon','Harbor','Crescent','Coral','Mint',
+  'Solstice','Cloudpiercer','Marlin','Bell','Boulevard','Platinum','Daybreak'];
+const facadePalettes=[
+  [0x0d6087,0x1689ba,0x0c517c,0x167690,0x1a5d97],
+  [0x295a8f,0x3f4898,0x54399a,0x1767ad,0x443882],
+  [0x087779,0x106999,0x1a9c8b,0x135e74,0x205d84],
+  [0x144b74,0x145179,0x33396d,0x395084,0x0c748f],
+  [0x762966,0x2d5a89,0x3757ac,0x0c5889,0x653776]
+];
+const trims=[0xfdf6e3,0xffd9b8,0xc0e7f2,0xf5cdef,0xcad3eb,0xe3fbe1];
+function islandColors(job){
+  const {key,theme,district}=job;
+  const local=districtColors[district];
+  const glaze=facadePalettes[(theme>>>8)%facadePalettes.length];
+  const palette=(key&3)?local:districtColors[(theme>>>12)%districtColors.length];
+  return {accent:palette[((theme>>>16)+(key>>>12)%4)%palette.length],
+    glass:glaze[(key>>>17)%glaze.length], trim:trims[(theme>>>24)%trims.length]};
+}
+
+export function construct(id,put,seed=0) {
+  seed>>>=0;
+  if(seed===0&&id<15)return original(id,put);
+  const job=planFor(seed)[id];
+  const palette=seed ? islandColors(job) : null;
+  if(job.classic>=0){
+    const type=job.classic;
+    const painted=(x,y,z,c,g)=>put(x,y,z,c===pearl?palette.trim:c,g);
+    original(type,painted,palette,job.key);
+    return job.prefix+' '+seededNames[type];
+  }
+  return districtBuilding(job,put,palette);
+}
 
 const timber=0x663b2b, copper=0xbf6740, slate=0x30425a, steel=0x718398;
 const navy=0x192a42, teal=0x159788, snow=0xf5fcff;
 const sides=[-1,1];
 const abs=Math.abs;
 
-function districtBuilding(id,write) {
-  const {kind,district,prefix}=assignments[id];
-  let seed=hash(id+507);
+function districtBuilding(job,write,palette) {
+  const {kind,district,prefix,landing}=job;
+  let seed=job.key;
   const pick=n=>((seed=Math.imul(seed,1664525)+1013904223>>>0)>>>8)%n;
-  const accent=districtColors[district][pick(6)];
-  const pane=[0x125084,0x1783a8,0x136b97,0x145978,0x0d709c][pick(5)];
+  const accent=palette?.accent??districtColors[district][pick(6)];
+  const pane=palette?.glass??[0x125084,0x1783a8,0x136b97,0x145978,0x0d709c][pick(5)];
   const tower=district===0, snowy=district===1, old=district===4;
-  const rotate=pick(4);
+  // Face the player at the dedicated jumps, including the first tower.
+  const rotate=palette && landing ? 0 : pick(4);
+  if(palette) {
+    const raw=write;
+    write=(x,y,z,c,g)=>raw(x,y,z,c===pearl?palette.trim:c,g);
+  }
   const put=rotate===0 ? write : rotate===1 ? (x,y,z,c,g)=>write(-z,y,x,c,g)
     : rotate===2 ? (x,y,z,c,g)=>write(-x,y,-z,c,g) : (x,y,z,c,g)=>write(z,y,-x,c,g);
   const name=title=>prefix+' '+title;
@@ -457,8 +547,148 @@ function districtBuilding(id,write) {
     }
   }
   switch(kind) {
+    case 'titan': {
+      // Monumental hotel robot with a glazed cockpit and articulated-looking legs.
+      const base=rooms(0,0,0,8,7,2+pick(2),navy,accent,{bay:6,pitch:5,ledge:true});
+      const waist=base+11+pick(4),neck=waist+13;
+      for(const s of sides) {
+        const a=4*s;
+        slab(a,base,1,3,4,iron);
+        slab(a,base+1,1,3,4,accent);
+        box(a-2,base+2,-2,a+2,waist,2,steel);
+        box(a-1,base+2,3,a+1,waist-4,3,accent);
+        slab(a,base+5,0,3,3,navy);
+        box(a-2,base+5,3,a+2,base+7,3,pearl);
+        // Composite shoulders, elbows and clenched gauntlets.
+        const arm=8*s;
+        box(arm-2,waist+8,-2,arm+2,waist+12,2,accent);
+        slab(arm,waist+13,0,2,2,pearl);
+        box(arm-1,waist+4,-1,arm+1,waist+7,1,steel);
+        box(arm-2,waist+2,-2,arm+2,waist+5,2,navy);
+        box(arm-2,waist+2,3,arm+2,waist+6,5,accent);
+        for(let i=-1;i<=1;i++)post(arm+i,waist+2,6,3,i===0?navy:iron);
+      }
+      slab(0,waist,0,6,3,navy);
+      box(-4,waist+1,-2,4,waist+4,2,iron);
+      for(let j=0;j<8;j++){
+        const w=j<3?5:6;
+        slab(0,waist+5+j,0,w,3,j===1||j===6?pearl:accent);
+      }
+      for(let a=-3;a<=3;a++)for(let b=-3;b<=3;b++) {
+        const m=abs(a)+abs(b);
+        if(m<=3)put(a,waist+8+b,4,m===3?navy:m<2?porcelain:cyan);
+      }
+      slab(0,neck,0,3,2,steel);
+      box(-4,neck+1,-3,4,neck+8,3,accent);
+      slab(0,neck+9,0,3,2,pearl);
+      box(-4,neck+3,4,4,neck+6,4,navy);
+      for(let s of sides) {
+        post(5*s,neck+3,0,5,steel);
+        post(5*s,neck+8,0,5,accent);
+        put(5*s,neck+13,0,red);
+        for(let a=1;a<4;a++)put(a*s,neck+4,5,cyan);
+        put(2*s,neck+5,5,porcelain);
+      }
+      slab(0,neck+1,4,2,0,navy);
+      return name('Titan');
+    }
+    case 'ufo': {
+      // A flying saucer captures a lab in a green, hollow tractor beam.
+      const y=rooms(0,0,0,7,7,3+pick(3),navy,accent,{pitch:5,bay:5,ledge:true});
+      const h=12+pick(6);
+      for(let j=0;j<h;j++){
+        const r=6-Math.floor(j*.23);
+        disk(0,y+j,0,r,j%4?0x12d991:0x9dff81,true,true);
+      }
+      const b=y+h;
+      disk(0,b,0,5,navy);
+      disk(0,b+1,0,7,steel);
+      disk(0,b+2,0,9,accent);
+      disk(0,b+3,0,10,navy);
+      disk(0,b+4,0,10,cyan,true);
+      disk(0,b+5,0,10,steel,true);
+      disk(0,b+6,0,9,pearl);
+      disk(0,b+7,0,7,navy);
+      for(let j=0;j<6;j++)disk(0,b+8+j,0,[6,6,5,5,4,3][j],0x18b4cb,j<5,true);
+      for(let s of sides)for(let q=-6;q<=6;q+=3){
+        put(10*s,b+4,q,honey);put(q,b+4,10*s,honey);
+      }
+      needle(0,b+14,0,4);
+      return name('Saucer');
+    }
+    case 'ducky': {
+      const lemon=0xffdb22, orange=0xff7812, shade=0xf6ad13;
+      const y=rooms(0,0,0,7,7,4+pick(3),accent,pearl,{pitch:5,ledge:true});
+      pool(0,y,0,8,8);
+      // A giant rubber duck floats in the rooftop pool, complete with shades.
+      for(let j=0;j<10;j++)disk(0,y+1+j,-2,[5,6,7,8,8,8,7,6,5,4][j],lemon,j>0&&j<9);
+      for(let s of sides){
+        for(let j=0;j<5;j++)slab(8*s,y+3+j,-2,1,[2,4,4,4,2][j],shade);
+        slab(8*s,y+7,-2,1,2,lemon);
+      }
+      const h=y+9;
+      for(let j=0;j<=10;j++)disk(0,h+j,2,[3,4,5,5,5,5,5,5,5,4,3][j],lemon,j>0&&j<10);
+      slab(0,h+2,8,4,1,orange);
+      slab(0,h+3,8,3,2,orange);
+      slab(0,h+5,8,5,0,navy);
+      for(let s of sides){
+        box(3*s-1,h+4,7,3*s+1,h+6,8,navy);
+        box(5*s,h+6,1,5*s,h+6,7,navy);
+        put(3*s,h+6,9,porcelain);
+        put(3*s-1,h+5,9,0x478ab7);
+      }
+      if(pick(2)){
+        slab(0,h+11,2,4,4,navy);
+        box(-2,h+12,0,2,h+16,4,navy);
+        slab(0,h+13,2,2,2,accent);
+      }else{
+        disk(0,h+11,2,4,honey);
+        for(let x=-4;x<=4;x+=2)post(x,h+12,4,2,honey);
+        put(0,h+13,5,red);
+      }
+      return name('Quack');
+    }
+    case 'burger': {
+      const y=rooms(0,0,0,8,7,4+pick(3),accent,pearl,{pitch:5,ledge:true});
+      shade(0,4,8,7,accent);
+      const bun=0xeb8d38, toast=0xf8b84c, lettuce=0x70b723, cheese=0xffca1d;
+      const stack=[bun,toast,toast,lettuce,red,0x6a2c17,0x753218,cheese,lettuce,
+        0x6a2c17,0x753218,cheese,0xff6532,lettuce,toast,bun,bun,bun,bun,toast];
+      for(let j=0;j<stack.length;j++){
+        const top=j>=14;
+        const r=top?[9,9,9,8,7,5][j-14]:j===0?7:stack[j]===lettuce?10:9;
+        disk(0,y+j,0,r,stack[j],j%5!==0 && j!==1 && j<18);
+      }
+      for(let s of sides){
+        for(let j=0;j<=3;j++){
+          slab(0,y+11-j,s*10,3-j,0,cheese);
+          slab(s*10,y+7-j,0,0,3-j,cheese);
+        }
+        for(let x of [-3,1,4])put(x,y+20,3*s,pearl);
+      }
+      flag(0,y+20,0,7,accent);
+      return name('Burger');
+    }
+    case 'gate': {
+      const y=rooms(0,0,0,7,6,6+pick(4),navy,accent,{pitch:5,ledge:true});
+      for(let s of sides){
+        box(7*s-1,y,-1,7*s+1,y+8,1,steel);
+        for(let t of sides)post(s*7,1,7*t,y-1,accent);
+      }
+      // A hollow upright ring with a bright beveled inner lip.
+      for(let a=-10;a<=10;a++)for(let b=-10;b<=10;b++) {
+        const rr=a*a+b*b;
+        if(rr<36||rr>110)continue;
+        const h=y+10+b;
+        box(a,h,-2,a,h,2,rr<54?cyan:rr>84?navy:accent);
+        if(rr>=60&&rr<=82)for(let t of sides)put(a,h,3*t,pearl);
+      }
+      for(let s of sides)needle(s*8,y+16,0,6);
+      return name('Gateway');
+    }
+
     case 'arc': {
-      const h=7+pick(4);
+      const h=palette?7+pick(9):7+pick(4);
       rooms(0,0,0,8,7,2,ivory,pearl,{ledge:true});
       const top=rooms(0,8,0,6,5,h,navy,steel,{window:pane,wide:true});
       for(let s of sides)for(let t of sides) {
@@ -476,7 +706,7 @@ function districtBuilding(id,write) {
       return name('Exchange');
     }
     case 'twin': {
-      const left=8+pick(4),right=left-2;
+      const left=palette?8+pick(8):8+pick(4),right=left-2;
       const top=rooms(0,0,0,9,7,2,accent,pearl,{ledge:true});
       for(let s of sides){
         const y=rooms(s*6,top,0,3,5,s<0?left:right,navy,pearl,{bay:5,wide:true});
@@ -484,7 +714,11 @@ function districtBuilding(id,write) {
         pump(s*6,y,0);
         needle(s*6,y+3,0,6);
       }
-      for(let y of [15,top+right*4-5]) {
+      // When this pair faces the arrival pad, put a glazed crossing under
+      // the initial reticle so the first trigger pull always meets a surface.
+      const upper=top+right*4-5;
+      const crossings=palette && landing ? (upper>32?[15,27,upper]:[15,27]) : [15,upper];
+      for(let y of crossings) {
         slab(0,y,0,2,2,accent);
         for(let s of sides) box(-2,y+1,s*2,2,y+3,s*2,pane,true);
         slab(0,y+4,0,2,2,pearl);
@@ -493,7 +727,7 @@ function districtBuilding(id,write) {
     }
     case 'ribbon':
     case 'prism': {
-      const h=6+pick(5), frame=tower?pearl:navy;
+      const h=palette?(landing?12:5)+pick(7):6+pick(5), frame=tower?pearl:navy;
       const top=rooms(0,0,0,6,6,h,frame,frame,{bay:6,wide:true});
       for(let y=1;y<top;y++)for(let i=-6;i<=6;i++)
         for(const s of sides) {
@@ -506,7 +740,7 @@ function districtBuilding(id,write) {
       return name(tower?'Plaza':'Photonics');
     }
     case 'atrium': {
-      const n=4+pick(4), y=rooms(0,0,0,8,6,n,accent,pearl,{ledge:true,bay:4});
+      const n=palette?3+pick(7):4+pick(4), y=rooms(0,0,0,8,6,n,accent,pearl,{ledge:true,bay:4});
       for(let i=-8;i<=8;i+=4) for(let s of sides)post(i,3,7*s,y-1,pearl);
       for(let i=-4;i<=4;i++) {
         const h=3-Math.floor(abs(i)/2);
@@ -590,7 +824,7 @@ function districtBuilding(id,write) {
       return name(mill?'Sawmill':lodge?'Lodge':kind==='inn'?'Inn':'Chalet');
     }
     case 'lookout': {
-      const h=20+pick(9);
+      const h=palette?15+pick(24):20+pick(9);
       rooms(0,0,0,6,6,1,timber,accent,{pitch:5});
       girders(0,5,0,h,3,3,timber);
       slab(0,5+h,0,7,7,accent);
@@ -656,7 +890,7 @@ function districtBuilding(id,write) {
       return name(tall?'Elevator':'Refinery');
     }
     case 'tank': {
-      const h=12+pick(7);
+      const h=palette?10+pick(18):12+pick(7);
       rooms(0,0,0,7,7,1,steel,iron,{pitch:5});
       girders(0,5,0,h,4,4,accent);
       const b=h+5;
@@ -668,7 +902,7 @@ function districtBuilding(id,write) {
       return name('Water Co.');
     }
     case 'gantry': {
-      const h=19+pick(9);
+      const h=palette?17+pick(20):19+pick(9);
       slab(0,0,0,10,8,steel);
       for(let s of sides) {
         girders(s*8,1,0,h,1,4,accent);
@@ -693,7 +927,7 @@ function districtBuilding(id,write) {
     case 'cabana':
     case 'villa': {
       const resort=kind==='hotel', cabana=kind==='cabana', marina=kind==='marina';
-      const n=(resort?5:cabana?2:3)+pick(2),w=resort?8:7,d=cabana?5:6;
+      const n=palette?(resort?5+pick(5):cabana?2+pick(2):3+pick(4)):(resort?5:cabana?2:3)+pick(2),w=resort?8:7,d=cabana?5:6;
       const y=rooms(0,0,0,w,d,n,accent,pearl,{ledge:true});
       for(let s of sides){
         if(!marina)for(let t of sides)post(t*(w+1),0,s*(d-1),y+1,accent);
@@ -721,7 +955,7 @@ function districtBuilding(id,write) {
       return name(resort?'Palms':marina?'Marina':cabana?'Cabana':'Villa');
     }
     case 'lighthouse': {
-      const h=6+pick(3);
+      const h=palette?5+pick(7):6+pick(3);
       let y=rooms(0,0,0,7,7,1,pearl,red,{pitch:5,ledge:true});
       for(let i=0;i<h;i++){
         const w=i<2?5:i<5?4:3;
@@ -796,7 +1030,7 @@ function districtBuilding(id,write) {
       return name('Keep');
     }
     case 'clock': {
-      const y=rooms(0,0,0,6,6,6+pick(3),accent,ivory,{pitch:5,bay:3});
+      const y=rooms(0,0,0,6,6,6+pick(palette?7:3),accent,ivory,{pitch:5,bay:3});
       rooms(0,y,0,5,5,2,copper,ivory,{pitch:5,ledge:true});
       for(let a=-4;a<=4;a++)for(let b=-4;b<=4;b++){
         const r=a*a+b*b;
@@ -821,7 +1055,7 @@ function districtBuilding(id,write) {
     }
     case 'rocket': {
       // The booster, umbilical arms, launch gantry and pad share one volume.
-      const h=37+pick(10);
+      const h=palette?32+pick(28):37+pick(10);
       slab(0,0,0,10,9,slate);
       slab(0,1,0,9,8,steel);
       girders(-7,2,0,h,2,2,honey);
@@ -895,7 +1129,7 @@ function districtBuilding(id,write) {
     }
     case 'control':
     case 'lab': {
-      const h=kind==='lab'?3:7+pick(4);
+      const h=kind==='lab'?3:palette?6+pick(8):7+pick(4);
       let y=rooms(0,0,0,7,7,1,navy,accent,{pitch:5});
       y=rooms(0,y,0,4,4,h,steel,slate,{bay:6});
       for(let t of sides)for(let s of sides)post(5*s,5,4*t,y-5,accent);
