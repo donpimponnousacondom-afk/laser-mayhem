@@ -4,18 +4,27 @@ import {address,neighbor,IslandHistory} from './seeds.js'
 import {DistrictClears} from './clears.js'
 import {Orbital} from './orbital.js'
 export {physicsReady} from './blocks.js'
-import {HALF,districts} from './layout.js'
+import {HALF,districts,districtAt} from './layout.js'
 import {Ordnance} from './ordnance.js'
 import {Effects} from './effects.js'
 import {Ink} from './ink.js'
 import {Rig} from './rig.js'
 import {windUp,advancePunch,castWell,advanceWell,PUNCH_COOLDOWN} from './powers.js'
 import {makeDuck} from './duck.js'
+import {Chain,TIERS} from './chain.js'
+import {Contracts} from './contracts.js'
+import {checkTrophies} from './trophies.js'
+import {launchPayload,advanceTwister,advanceBombs,scatterBomblets,advanceBomblets} from './payloads.js'
+import {fireNuke,advanceNuke,nukeTimeScale,armed} from './nuke.js'
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const {min,max,abs,cos,sin,random}=Math
 const clamp=(v,lo,hi)=>min(max(lo,v),hi)
 const distance=245
-const cooldowns=[.085,.66,2.4,.62,2.45,.34,PUNCH_COOLDOWN]
+// The last slot is the single-shot Bijan Bazooka, which never cools down.
+const cooldowns=[.085,.66,2.4,.62,2.45,.34,PUNCH_COOLDOWN,1]
+export const BLITZ_TIME=90
+export const BLITZ_COUNT=3
+const TOWER_BONUS=250
 const box=new T.BoxGeometry()
 const pad={x:10,y:23,z:71}
 function skyDeck(scene) {
@@ -73,13 +82,71 @@ export class Game {
     this.fx=new Effects(this.scene)
     skyDeck(this.scene)
     this.duck=makeDuck()
-    this.projectiles=[];this.rain=[];this.ducks=[]
+    this.projectiles=[];this.rain=[];this.ducks=[];this.bombs=[];this.bomblets=[]
     this.forward=V();this.pos=V();this.vel=V();this.kickback=V()
     this.input={keys:new Set(),x:0,z:0}
     this.pixelScale=1
     this.time=0;this.shadowClock=0
+    this.chain=new Chain()
+    this.blitz=null
     this.resize()
     this.reset(true)
+    this.jobs=new Contracts(career,()=>this.jobContext())
+    career.visit(this.place.key)
+  }
+  get payloadLive(){return !!this.twister||this.bombs.length>0||this.ducks.length>0}
+  // Contracts only offer work the player can actually do right now.
+  jobContext(){
+    const tools=[0,1,2,3,4,5,6].filter(i=>this.career.hasTool(i))
+    const standing=this.clears?this.clears.zones.map(z=>z.lots.length-z.down):districts.map(()=>9)
+    return {tools,standing}
+  }
+  // Begin a 90 second score attack on a freshly rebuilt city.
+  startBlitz(){
+    if(this.orbital.shot||this.transition)return
+    this.reset()
+    this.ui.toast('')
+    this.blitz={time:BLITZ_TIME,count:BLITZ_COUNT,score:0,blocks:0,towers:0,peak:0,earned:0,start:this.career.wallet,tick:11,over:false}
+    this.ui.tip(this.ui.touch?'Wreck as much as you can in 90 seconds':'Wreck as much as you can in 90 seconds   •   R restarts',4)
+    this.sound.event('switch')
+    this.ui.callout(String(BLITZ_COUNT),'#fff2ce',1.2,950)
+  }
+  advanceBlitz(real){
+    const b=this.blitz
+    if(!b||b.over)return
+    if(b.count>0){
+      const before=Math.ceil(b.count)
+      b.count=max(0,b.count-real)
+      const now=Math.ceil(b.count)
+      if(now<before){
+        this.ui.callout(now?String(now):'Go!',now?'#fff2ce':'#9cf06a',now?1.2:1.5,now?950:1200)
+        this.sound.event(now?'switch':'reward',null,now?1:.8)
+      }
+      return
+    }
+    b.time=max(0,b.time-real)
+    const left=Math.ceil(b.time)
+    if(left<b.tick&&left<=10){
+      b.tick=left
+      if(left>0)this.sound.event('switch',null,1.2)
+    }
+    if(b.time<=0){
+      b.over=true
+      b.earned=max(0,this.career.wallet-b.start)
+      const best=this.career.best('blitzBest',b.score)
+      b.best=best
+      b.record=this.career.stats.blitzBest
+      this.career.record('blitzRuns')
+      this.clearInputs()
+      this.sound.laser(false);this.sound.jet(false)
+      this.sound.event('reward')
+      this.ui.blitzOver?.(b)
+    }
+  }
+  // Score attack points follow the chain multiplier, like cash.
+  blitzScore(points){
+    const b=this.blitz
+    if(b&&!b.over&&!b.count)b.score+=Math.round(points)
   }
   markGround(p){
     // The impact basin itself is now physical. Eject a second wave off its lip.
@@ -104,7 +171,7 @@ export class Game {
   }
   changeIsland(){
     const {place,dx,dz}=this.transition
-    const {yaw,pitch,flying,tool,charge,slow}=this
+    const {yaw,pitch,flying,tool,charge,slow,blitz,source}=this
     const old=this.pos.clone()
     old.x=max(-295,min(295,old.x));old.z=max(-295,min(295,old.z))
     const {x,z,jump,keys}=this.input, held=[...keys]
@@ -116,8 +183,9 @@ export class Game {
     this.orbital.rest=rest
     this.orbital.delay=active||incoming?8:delay
     restore(this)
-    Object.assign(this,{tool,charge,slow})
-    this.ui.select(tool)
+    Object.assign(this,{tool:this.career.hasTool(tool)?tool:0,charge,slow,blitz,source})
+    this.ui.select(this.tool)
+    if(this.career.visit(place.key)&&this.career.stats.islands>1)this.ui.callout?.('New island!','#84ecd6',.8)
     if(dx||dz){
       Object.assign(this.input,{x,z,jump})
       for(const key of held)keys.add(key)
@@ -139,10 +207,14 @@ export class Game {
     if(!first){this.city.reset();this.fx.reset();this.sound.laser(false);this.sound.jet(false);this.ord.reset();this.birds.reset()}
     this.clears=new DistrictClears(this)
     this.birds.enable(this.prefs.birds)
+    this.chain.reset()
+    if(this.nuke?.obj)this.scene.remove(this.nuke.obj)
+    Object.assign(this,{nuke:null,fallout:0,nuked:false})
     Object.assign(this,{yaw:-Math.atan2(10,51),pitch:.083,tool:0,well:null,punch:null,windup:0,coolSpan:cooldowns.slice(),
-      combo:0,comboTime:0,charge:0,scored:0,projectiles:[],ducks:[],beamTime:0,
-      kick:0,shake:0,zoom:0,stepClock:0,stepPhase:0,speed:0,flying:false,
-      ground:true,slow:false,jumpTime:0,laserClock:0,bore:null,cool:cooldowns.map(()=>0),hit:0,ended:false})
+      combo:0,comboTime:0,charge:0,scored:0,projectiles:[],ducks:[],bombs:[],bomblets:[],twister:null,beamTime:0,
+      kick:0,shake:0,zoom:0,stepClock:0,stepPhase:0,speed:0,flying:false,blitz:null,source:0,bullet:0,lastTimber:-99,
+      ground:true,slow:false,jumpTime:0,laserClock:0,bore:null,cool:cooldowns.map(()=>0),hit:0,ended:false,
+      trophyClock:0,ufoLeft:-1,filmed:false})
     this.pos.set(8,23,69);this.vel.set(0,0,0);this.kickback.set(0,0,0)
     this.clearInputs()
     for(const duck of this.rain)this.scene.remove(duck)
@@ -181,26 +253,61 @@ export class Game {
     this.ink.draw(this.renderer,this.scene,this.camera)
   }
   reward(blocks,bonus=0){
-    this.combo+=this.career.earn(blocks,bonus)
+    // The wrecking chain multiplies cash from blocks and building bonuses alike.
+    const gain=this.career.earn(blocks*this.chain.mult,bonus)
+    this.combo+=gain
     this.comboTime=2.15
+    return gain
   }
   report(type,at,n,param,items=0){
     const dist=this.pos.distanceTo(at)
     const power=min(1.5,50/(dist+5))
+    const filming=!!this.orbital.shot
+    // Nothing destroyed by the super nuke's fallout earns cash, stats or contracts.
+    if(this.fallout>0&&(type==='tower'||type==='damage')){
+      if(type==='damage'&&param>0)this.sound.event('glass',at,min(1,Math.sqrt(param)/5))
+      return
+    }
     if(type==='fall'&&n>170){
       this.sound.event('collapse',at,min(1.5,.4+n/2500))
       this.shake=max(this.shake,min(.38,n/6000)*power)
     }
     if(type==='tower'){
-      this.reward(0,250)
-      if(!this.orbital.shot)this.ui.toast(param+' down!   +$250')
+      const mult=this.chain.mult
+      const bonus=Math.round(TOWER_BONUS*mult)
+      this.reward(0,bonus)
+      this.career.record('towers')
+      this.jobs?.tower(districtAt(at.x,at.z))
+      this.blitzScore(300*mult)
+      if(this.blitz)this.blitz.towers++
+      const run=this.chain.topple()
+      this.jobs?.multi(run)
+      if(!filming){
+        this.ui.toast(param+' down!   +$'+bonus.toLocaleString('en-US'))
+        if(run>=2){
+          const extra=TOWER_BONUS*(run-1)
+          this.reward(0,extra)
+          this.blitzScore(extra)
+          this.ui.callout(Chain.multiName(run)+'!   +$'+Math.round(extra).toLocaleString('en-US'),'#ff9bd8',1.1)
+          this.sound.event('reward',null,.6)
+        }
+        this.timber(at)
+      }
     }
     if(type==='damage'){
       if(param>0)this.sound.event('glass',at,min(1,Math.sqrt(param)/5))
       this.hit=.16
-      if(items>0){this.sound.event('crumble',at,.52);this.reward(0,items)}
+      if(items>0){
+        this.sound.event('crumble',at,.52);this.reward(0,items)
+        this.career.record('props',items)
+        this.jobs?.props(items)
+        this.blitzScore(items*10)
+      }
+      if(n>0&&!filming)this.ui.popup?.(at,n*(1+this.career.level.profit*.5)*this.chain.mult+items)
     }
     if(type==='slam'){
+      this.career.record('slams')
+      this.jobs?.slam()
       this.sound.event('slam',at,min(1.7,.65+n*.13))
       this.fx.slam(at,n)
       this.shake=max(this.shake,min(.94,.24+.075*n)*power)
@@ -213,6 +320,15 @@ export class Game {
       this.fx.boom(at,n,'crash')
       this.shake=max(this.shake,min(.82,.09*n)*power)
     }
+  }
+  // A short dip into slow motion when a building you are watching starts to go.
+  timber(at){
+    if(this.prefs.timber===false||this.slow||this.blitz||this.transition||this.time-this.lastTimber<6)return
+    const to=V().subVectors(at,this.camera.position)
+    const dist=to.length()
+    if(dist>210||to.normalize().dot(this.forward)<.45)return
+    this.bullet=1.15;this.lastTimber=this.time
+    this.ui.callout('Timber!','#ffcf47',1.15)
   }
   aim(dx,dy,touch=false){
     if(this.orbital.shot||this.transition)return
@@ -229,6 +345,7 @@ export class Game {
     this.tool=i;this.kick=.15;this.beamTime=0;this.bore=null;this.laserClock=0
     this.ui.select(i)
     this.sound.event('switch')
+    if(i===7)this.ui.tip(this.blitz?'The Bijan Bazooka is banned from Blitz':'One super nuke   •   Fire when ready',2.6)
   }
   travel(id){
     if(this.orbital.shot||this.transition)return
@@ -373,12 +490,16 @@ export class Game {
     }
   }
   mayhem(){
-    if(this.charge<2500||this.orbital.shot||this.orbital.aiming||this.transition)return
+    if(this.charge<2500||this.orbital.shot||this.orbital.aiming||this.transition||this.blitz?.count)return
     this.charge=0
     this.ui.tip('')
+    this.source=-1
+    this.career.record('mayhem')
+    this.jobs?.mayhem()
     const origin=this.camera.position
     const d=this.city.trace(origin,this.forward)
     const at=origin.clone().addScaledVector(this.forward,d<distance?d:48)
+    if(launchPayload(this,at))return
     this.ui.toast('Duck and cover!')
     this.sound.event('quack',null,1.2)
     for(let i=0;i<10;i++){
@@ -392,12 +513,17 @@ export class Game {
   }
   attack(dt) {
     const {input,forward,tool,camera,fx,city}=this
-    const fire=input.fire||input.tap
+    // Weapons stay holstered through the blitz countdown.
+    const locked=this.blitz?.count>0
+    if(locked)input.tap=false
+    const fire=!locked&&(input.fire||input.tap)
+    if(fire)this.source=tool
     const laser=fire&&tool===0
     if(!laser){this.laserClock=0;this.bore=null}
     this.beamTime=laser?min(1,this.beamTime+dt*1.2):0
     for(let i=0;i<cooldowns.length;i++)this.cool[i]=max(0,this.cool[i]-dt/this.career.cooldown)
-    if(tool===6)windUp(this,dt)
+    if(tool===6&&!locked)windUp(this,dt)
+    this.rig.arm?.(armed(this))
     this.rig.update(dt,camera.aspect,tool,tool===6?this.windup:fire?1:0,this.kick,this.speed,this.time,this.zoom,tool===2&&this.career.active('mega'))
     if(tool===5){
       input.tap=false
@@ -416,6 +542,9 @@ export class Game {
           this.cool[5]=cooldowns[5];this.kick=1
         }
       }
+    }else if(tool===7){
+      input.tap=false
+      if(fire)fireNuke(this)
     }else if(tool!==6&&fire){
       input.tap=false
       const origin=camera.position
@@ -465,17 +594,30 @@ export class Game {
           this.sound.event('meteor',aim)
           const dir=V(.16,-1,.12).normalize()
           this.projectiles.push({pos:aim.clone().addScaledVector(dir,-76),dir,life:0,tool,aim})
+          if(this.career.mod(4)){
+            // The shower trails the main rock and lands in a loose ring around it.
+            for(let i=0;i<7;i++){
+              const a=i*2.39996+random(),r=9+random()*15
+              const spot=aim.clone().add(V(cos(a)*r,0,sin(a)*r))
+              spot.y=max(this.island.heightAt(spot.x,spot.z),min(spot.y,aim.y+6))
+              const d2=V(.16+(random()-.5)*.2,-1,.12+(random()-.5)*.2).normalize()
+              this.projectiles.push({pos:spot.clone().addScaledVector(d2,-80),dir:d2,life:-.35-i*.17,tool,aim:spot,small:true})
+            }
+          }
         }else if(tool===3){
           this.sound.event('saw')
-          const dir=forward.clone(),axis=V(0,1,0).addScaledVector(dir,-dir.y).normalize()
-          this.projectiles.push({pos:origin.clone(),dir,life:0,tool,axis,pulse:0})
+          const fan=this.career.mod(3)?[-.17,0,.17]:[0]
+          for(const turn of fan){
+            const dir=forward.clone().applyAxisAngle(V(0,1,0),turn),axis=V(0,1,0).addScaledVector(dir,-dir.y).normalize()
+            this.projectiles.push({pos:origin.clone(),dir,life:0,tool,axis,pulse:0})
+          }
         }else if(tool===2){
           if(t>120)aim.copy(origin).addScaledVector(forward,55)
           castWell(this,aim)
         }else{
           this.sound.event('launch')
           const pos=t<1.6?origin.clone():from
-          this.projectiles.push({pos,dir:aim.clone().sub(pos).normalize(),life:0})
+          this.projectiles.push({pos,dir:aim.clone().sub(pos).normalize(),life:0,cluster:this.career.mod(1)})
         }
       }
     }
@@ -502,14 +644,17 @@ export class Game {
         continue
       }
       if(b.tool===4){
-        const step=dt*62
+        if(b.life<0)continue
+        if(b.small&&!b.heard){b.heard=true;if(random()<.5)this.sound.event('meteor',b.aim,.55)}
+        const step=dt*(b.small?74:62)
         const reach=b.pos.distanceTo(b.aim)
         const contact=city.trace(b.pos,b.dir,step+.1)
         b.pos.addScaledVector(b.dir,min(step,reach,contact))
         if(reach<=step||contact<=step){
-          this.explode(b.pos,13.4,39)
+          if(b.small)this.explode(b.pos,7.2,30)
+          else this.explode(b.pos,13.4,39)
           this.projectiles.splice(j,1)
-        }else this.ord.meteor(b.pos,b.dir,4)
+        }else this.ord.meteor(b.pos,b.dir,b.small?1.9:4)
         continue
       }
       const ds=dt*85,d=city.trace(b.pos,b.dir,ds+.08)
@@ -517,10 +662,15 @@ export class Game {
       b.pos.addScaledVector(b.dir,min(ds,d))
       fx.trail(b.pos,prev)
       if(d<ds+.08||b.life>2.65){
-        this.explode(b.pos,6.65,26)
+        this.explode(b.pos,b.cluster?6:6.65,26)
+        if(b.cluster)scatterBomblets(this,b.pos,b.dir)
         this.projectiles.splice(j,1)
       }
     }
+    advanceNuke(this,dt)
+    advanceBomblets(this,dt)
+    advanceBombs(this,dt)
+    advanceTwister(this,dt)
     advancePunch(this,dt)
     advanceWell(this,dt)
     for(let j=this.ducks.length-1;j>=0;j--){
@@ -547,10 +697,15 @@ export class Game {
       this.changeIsland()
     }
     const a=this.orbital
-    const dt=min(.08,elapsed)*(this.slow&&!a.shot ? .24 : 1)
+    const real=min(.08,elapsed)
+    if(this.blitz?.over)return
+    // Timber cam eases in and out of a brief slow motion around a collapse.
+    this.bullet=max(0,this.bullet-real)
+    const timber=this.bullet>0&&!a.shot?.3+.7*(1-Math.sin(Math.PI*min(1,this.bullet/1.15))):1
+    const dt=real*(this.slow&&!a.shot ? .24 : timber)*nukeTimeScale(this,real)
     this.time+=dt
     if(!a.shot){
-      this.move(min(.08,elapsed)*(this.slow ? .6 : 1))
+      this.move(real*(this.slow ? .6 : timber<1 ? .5+.5*timber : 1))
       const {x,z}=this.pos
       if(max(abs(x),abs(z))>=HALF-.55){
         const dx=abs(x)>=abs(z)?Math.sign(x):0,dz=dx?0:Math.sign(z)
@@ -559,7 +714,7 @@ export class Game {
       }
     }else this.thrust=false
     this.view(dt)
-    this.sound.update(dt,this.camera.position,this.forward,this.slow&&!a.shot)
+    this.sound.update(dt,this.camera.position,this.forward,(this.slow||timber<.8)&&!a.shot)
     this.ord.begin(this.time)
     this.sound.jet(!!this.thrust)
     if(this.thrust)this.ord.jet(this.camera.position,this.forward,this.time)
@@ -571,7 +726,8 @@ export class Game {
     a.update(a.shot?min(.25,elapsed):dt)
     this.ord.end()
     const substeps=Math.ceil(dt/.025)||1
-    for(let i=0;i<substeps;i++)this.city.step(dt/substeps,this.well?.p)
+    const vortex=this.well?.p??this.twister?.eye
+    for(let i=0;i<substeps;i++)this.city.step(dt/substeps,vortex)
     this.fx.update(dt,this.time,this.camera)
     this.city.view(a.shot?a.target:this.camera.position)
     this.birds.group.visible=this.prefs.birds&&!a.cinematic
@@ -585,16 +741,51 @@ export class Game {
       this.city.changed=true
     }
     const diff=this.city.broken-this.scored
-    if(diff>0){
+    if(diff>0&&this.fallout>0){
+      // Blocks lost to the super nuke pay nothing and build no chain or meters.
+      this.scored+=diff
+    }else if(diff>0){
+      const up=this.chain.add(diff)
       this.reward(diff)
       a.signal(diff)
       this.scored+=diff
-      this.charge=min(2500,this.charge+diff)
-      if(!this.ended&&this.city.down===this.city.towers.length){
-        this.ended=true
-        this.ui.toast('Skyline erased!',4)
-        this.ui.tip(this.ui.touch?'Pause to rebuild the city':'Press R to rebuild the city',6)
+      // A payload's own wreckage never refills the meter that released it.
+      if(!this.payloadLive)this.charge=min(2500,this.charge+diff)
+      this.career.record('blocks',diff)
+      this.jobs.blocks(diff,this.source,!this.ground||this.flying)
+      this.blitzScore(diff*this.chain.mult)
+      if(this.blitz){this.blitz.blocks+=diff;this.blitz.peak=max(this.blitz.peak,this.chain.tier)}
+      if(up){
+        const tier=TIERS[up]
+        this.jobs.chain(up)
+        this.career.best('bestChain',up)
+        if(!a.shot){
+          this.ui.callout(tier.name+'   ×'+tier.mult,tier.color,.9+up*.08)
+          this.sound.event('reward',null,.35+up*.12)
+        }
       }
+    }
+    if(diff>0&&!this.ended&&this.city.down===this.city.towers.length){
+      this.ended=true
+      this.ui.toast('Skyline erased!',4)
+      this.ui.tip(this.ui.touch?'Pause to rebuild the city':'Press R to rebuild the city',6)
+    }
+    this.chain.update(dt)
+    this.advanceBlitz(real)
+    // Lifetime counters for saucers and orbital strikes.
+    const left=a.active?a.invasion.remaining:-1
+    if(left>=0&&this.ufoLeft>left)this.career.record('ufos',this.ufoLeft-left)
+    this.ufoLeft=left
+    if(a.shot&&!this.filmed)this.career.record('strikes')
+    this.filmed=!!a.shot
+    this.jobs.update(real)
+    for(const job of this.jobs.fresh.splice(0)){
+      this.sound.event('buy',null,.9)
+      this.ui.contract?.(job)
+    }
+    if((this.trophyClock-=real)<=0){
+      this.trophyClock=.5
+      for(const t of checkTrophies(this.career))this.ui.trophy?.(t)
     }
     this.clears.update()
     if(this.clears.notice.length&&!a.shot&&!this.transition){

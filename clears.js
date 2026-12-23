@@ -19,7 +19,8 @@ export class DistrictClears {
       const {lots,id}=zone
       zone.down=lots.reduce((n,i)=>n+Number(city.towers[i].down),0)
       zone.percent=lots.length?Math.floor(100*zone.down/lots.length):0
-      if(zone.percent===100&&career.clearDistrict(id))this.notice.push(zone.name)
+      // A nuked city earns no district keys until it is rebuilt.
+      if(zone.percent===100&&!this.g.nuked&&career.clearDistrict(id))this.notice.push(zone.name)
     }
   }
   here(){

@@ -9,8 +9,10 @@ const PI = Math.PI, TAU = 2 * PI, { sin, cos } = Math;
 const black = 0x221626, rubber = 0x341e32, casing = 0x523044, steel = 0x8e6061,
   rim = 0xefbd94, ceramic = 0xffe6ae, gold = 0xec7923, amber = 0xffbc22,
   red = 0xe43922, grape = 0x824185, lacquer=0xff4121, lagoon=0x008c83;
-const colors = [0x00d7b5, 0xff660f, 0xde3c98, 0xc3eb38, 0xff4a20, 0x00f6b6, 0xff9a26, 0x13ffbd];
-const bright = [0x8bffea, 0xffdf6c, 0xff94d3, 0xfff980, 0xffb43d, 0x89ffe2, 0xffec79, 0x88ffca];
+// Slots 0-6 are the tools, 7 the Bijan Bazooka and 8 the orbital wrist terminal.
+const colors = [0x00d7b5, 0xff660f, 0xde3c98, 0xc3eb38, 0xff4a20, 0x00f6b6, 0xff9a26, 0xffc21a, 0x13ffbd];
+const bright = [0x8bffea, 0xffdf6c, 0xff94d3, 0xfff980, 0xffb43d, 0x89ffe2, 0xffec79, 0xfff3a0, 0x88ffca];
+export const WRIST = 8;
 const iter = (n, fn) => { for (let i=0; i<n; i++) fn(TAU*i/n, i); };
 
 // Painted panels and sunset reflections, evaluated in camera space. The
@@ -524,7 +526,8 @@ class Tool {
     if(index===3) this.saw();
     if(index===4) this.meteor();
     if(index===5) this.glove();
-    if(index===7) this.wrist();
+    if(index===WRIST) this.wrist();
+    else if(index===7) this.bazooka();
     else if(index===6) this.haymaker();
     else this.body.band(4.21,5.97,.587,rubber,.017);
     this.body.finish();
@@ -1271,6 +1274,67 @@ class Tool {
     this.halo(0,0,.126,.953,.117).position.x=-.306;
     this.halo(0,0,.134,.386,.333).position.set(-.402,.681,.083);
   }
+  bazooka(){
+    const b=this.body, s=this.rotor;
+    // A brass launch tube in hazard bands with a flared muzzle and blast cone.
+    b.band(-.02,.3,.82,black,.06,.6);
+    b.band(.05,.24,.85,amber,.03,.64,-1.05);
+    b.band(.28,4.7,.62,amber,.05);
+    for(const z of [.62,.86,1.1,4.05,4.29]) b.band(z,z+.12,.635,black,.02);
+    for(const z of [1.9,3.55]) b.band(z,z+.16,.66,red,.02);
+    iter(8,a=>b.panel(a+.2,.63,2.8,.15,.05,1.3,gold,.02));
+    b.band(4.66,5.15,.7,black,.05,.48);
+    b.band(5.1,5.5,.79,gold,.05,.55);
+    // Sight, fore grip and pistol grip.
+    b.panel(0,.78,1.5,.14,.24,.5,black,.04);
+    b.panel(0,.9,1.5,.08,.06,.36,this.hot,.01,0,0,-1);
+    b.panel(PI,.92,1.7,.26,.62,.34,rubber,.07);
+    b.panel(PI,.98,3.3,.3,.78,.38,black,.08,0,.25);
+    b.panel(PI,.7,3.3,.22,.2,.6,casing,.04);
+    // A fat warhead wider than the tube sits in the muzzle until it is fired.
+    s.band(-.1,.3,.5,black,.02);
+    s.band(-.95,-.08,.98,red,.09);
+    s.band(-.62,-.44,1.0,amber,.02);
+    s.band(-.3,-.16,.995,black,.02);
+    s.put(new T.ConeGeometry(.98,1.45,28,1,true).rotateX(-PI/2).translate(0,0,-1.67),red);
+    s.put(new T.CylinderGeometry(.14,.2,.3,12).rotateX(-PI/2).translate(0,0,-2.5),black);
+    // A side shield turned toward the player carries the namesake's portrait.
+    const yaw=-.42,tilt=-.22,k=.86,center=new T.Vector3(-.96,.3,3.05);
+    const plate=(w,h,d,c,bevel)=>b.put(bevelPanel(w*k,h*k,d,bevel).rotateX(tilt).rotateY(yaw)
+      .translate(center.x,center.y,center.z),c);
+    plate(1.0,1.14,.08,black,.04);
+    plate(.92,1.06,.1,gold,.03);
+    const canvas=document.createElement('canvas');
+    canvas.width=512;canvas.height=600;
+    const ctx=canvas.getContext('2d');
+    const texture=new T.CanvasTexture(canvas);
+    texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
+    const photo=new Image();
+    const paint=()=>{
+      ctx.fillStyle=ink;ctx.fillRect(0,0,512,600);
+      // Frame the head and shoulders rather than the whole photo.
+      if(photo.complete&&photo.naturalWidth){
+        const side=photo.naturalWidth*.8125;
+        ctx.drawImage(photo,photo.naturalWidth*.094,0,side,side,10,10,492,492);
+      }
+      ctx.fillStyle=cherry;ctx.fillRect(0,506,512,94);
+      ctx.fillStyle=butter;ctx.fillRect(0,506,512,8);
+      ctx.font='72px "Lilita One", sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.lineWidth=10;ctx.strokeStyle=ink;ctx.strokeText('BIJAN',256,558);
+      ctx.fillStyle=bone;ctx.fillText('BIJAN',256,558);
+      texture.needsUpdate=true;
+    };
+    photo.onload=paint;
+    photo.src='/bijan.jpg';
+    paint();
+    document.fonts?.ready.then(paint);
+    const portrait=new T.Mesh(new T.PlaneGeometry(.8*k,.94*k),new T.MeshBasicMaterial({map:texture,toneMapped:false}));
+    portrait.rotation.set(tilt,yaw,0,'YXZ');
+    const normal=new T.Vector3(0,0,1).applyEuler(portrait.rotation);
+    portrait.position.copy(center).addScaledVector(normal,.056);
+    this.group.add(portrait);
+    this.halo(0,0,-2.7,.9,.25);
+  }
   animate(dt,t,fire,kick) {
     this.speed += (fire-this.speed)*(1-Math.exp(-dt*12));
     this.mat.uniforms.boost.value = this.speed;
@@ -1321,6 +1385,10 @@ class Tool {
       this.sparks.visible=fire>.22||drive>0;
       this.sparks.material.uniforms.drive.value=drive;
     } else if(this.index===7) {
+      // The loaded warhead hums in the muzzle and rides back with the recoil.
+      this.spin.rotation.z += dt*(.5+this.speed*2.4);
+      this.spin.position.z = .55*kick+.018*sin(t*9)*this.speed;
+    } else if(this.index===WRIST) {
       this.fingers.rotation.y=.12+.103*sin(t*2.83)+.39*this.speed;
       this.spin.rotation.z += dt*(.57+this.speed*3.86);
       this.spin.position.set(-.306,0,.176+.038*sin(t*3.19)+.13*this.speed);
@@ -1386,7 +1454,7 @@ export class Rig {
       g.updateMatrixWorld(true);
       return;
     }
-    if(index===7){
+    if(index===WRIST){
       const g=this.carriage;
       const z=4.82+Math.max(0,3.737/aspect-2.37)+.37*this.drop-.058*aim;
       const y=.789-.068*narrow;
@@ -1399,7 +1467,7 @@ export class Rig {
       g.updateMatrixWorld(true);
       return;
     }
-    const force = kick * [ .19,1,.69,.52,.78,.39 ][index];
+    const force = kick * [ .19,1,.69,.52,.78,.39,0,1.45 ][index];
     const jitter = index===0 ? .008*fire : 0;
     const g = this.carriage;
     g.position.set(
@@ -1414,5 +1482,9 @@ export class Rig {
   }
   muzzle() {
     return this.carriage.position.clone();
+  }
+  // Show or hide the warhead waiting in the bazooka's muzzle.
+  arm(loaded) {
+    this.tools[7].spin.visible = loaded;
   }
 }
